@@ -156,6 +156,7 @@
   .day .info span{font-size:12px;color:var(--muted)}
   .day .go{color:var(--faint)} .day .go svg{width:18px;height:18px}
   .day.complete{border-color:var(--teal)}
+  .day.skipped{border-color:var(--warn);opacity:.82}
 
   /* method accordion */
   .method{background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius);box-shadow:var(--shadow);
@@ -320,7 +321,7 @@ const KEY="krachtlog_v2";
 let S=load();
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}}
 function writeLS(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{}}
+function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{}}
 function save(){S._mtime=Date.now();writeLS();scheduleSync()}
 normalize();
 if(S.theme)document.documentElement.setAttribute("data-theme",S.theme);
@@ -522,6 +523,7 @@ function historyForExercise(ex,lk){
   return collected;
 }
 function dayProgress(pid,w,d){
+  if(S.skipped[dayKey(pid,w,d)]) return 100;
   const p=prog(pid);const wk=(p.weeks||[]).find(x=>x.n===w);if(!wk)return 0;
   const day=wk.days[d];if(!day||!day.exercises.length)return 0;
   return Math.round((S.done[dayKey(pid,w,d)]||[]).length/day.exercises.length*100);
@@ -717,9 +719,16 @@ function weekStats(off){
   const inWk=t=>t>=lo&&t<hi;
   let workouts=new Set(), sets=0, reps=0, volume=0, prs=0, drops=0;
   const moves=[];
+  const skips=[];
   for(const p of DATA.programs){
     for(const w of (p.weeks||[])){
       for(let di=0;di<w.days.length;di++){
+        const skDk=dayKey(p.id,w.n,di);
+        const sk=S.skipped[skDk];
+        if(sk&&inWk(sk.ts||0)){
+          const day=w.days[di];
+          skips.push({n:(DOWNL[(day.dow||"").toUpperCase()]||day.dow)+(day.label?" · "+day.label:""), reason:sk.reason});
+        }
         for(let xi=0;xi<w.days[di].exercises.length;xi++){
           const ex=w.days[di].exercises[xi];
           const hist=S.log[p.id+":"+w.n+":"+di+":"+xi]||[];
@@ -743,7 +752,7 @@ function weekStats(off){
     }
   }
   const cw=allCardioEntries().filter(c=>inWk(c.ts||0));
-  return {workouts:workouts.size, sets, reps, volume:Math.round(volume), prs, drops, moves,
+  return {workouts:workouts.size, sets, reps, volume:Math.round(volume), prs, drops, moves, skips,
           cardioN:cw.length, cardioMin:cw.reduce((a,c)=>a+(+c.min||0),0),
           cardioInt:cw.filter(c=>/interval/i.test(c.type)).length};
 }
@@ -830,7 +839,15 @@ function renderReport(a){
   st(wk.volume.toLocaleString("nl-NL"),"kg volume");
   st(wk.prs,"nieuwe records"); st(wk.workouts?Math.round(wk.sets/wk.workouts):0,"sets/training");
   st(wk.cardioN,"cardio-sessies"); st(wk.cardioMin,"cardio-minuten");
+  st(wk.skips.length,"overgeslagen");
   a.appendChild(g);
+
+  if(wk.skips.length){
+    a.appendChild(el("div","sectlabel",`<h3>Overgeslagen trainingen</h3><span class="eyebrow">${wk.skips.length}</span>`));
+    const sl=el("div","hist");
+    wk.skips.forEach(s=>sl.appendChild(el("div","hrow",`<span>${esc(s.n)}</span><span>${esc(s.reason)}</span>`)));
+    a.appendChild(sl);
+  }
 
   const adv=weekAdvice();
   a.appendChild(el("div","sectlabel",`<h3>Advies voor komende week</h3><span class="eyebrow">${adv.up.length+adv.hold.length} items</span>`));
@@ -934,10 +951,11 @@ function renderProg(a){
   const days=el("div","days");
   wk.days.forEach((d,i)=>{
     const pr=dayProgress(p.id,view.w,i);
-    const b=el("button","day"+(pr>=100?" complete":""));
-    b.innerHTML=`<div class="ring" style="--p:${pr}"><b>${pr>=100?"✓":pr+"%"}</b></div>
+    const skipped=!!S.skipped[dayKey(p.id,view.w,i)];
+    const b=el("button","day"+(pr>=100?" complete":"")+(skipped?" skipped":""));
+    b.innerHTML=`<div class="ring" style="--p:${pr}"><b>${skipped?"⏭":(pr>=100?"✓":pr+"%")}</b></div>
       <div class="info"><b>${esc(DOWNL[(d.dow||"").toUpperCase()]||d.dow)}${d.label?" · "+esc(d.label):""}</b>
-      <span>${d.exercises.length} oefeningen</span></div><div class="go">${ic.chev}</div>`;
+      <span>${skipped?"Overgeslagen":d.exercises.length+" oefeningen"}</span></div><div class="go">${ic.chev}</div>`;
     b.onclick=()=>go({name:"day",pid:p.id,w:view.w,d:i});
     days.appendChild(b);
   });
@@ -1066,6 +1084,7 @@ function openIcs(pid){
 /* ---------- day ---------- */
 function dayCompleteInfo(p,day){
   const dk=dayKey(p.id,view.w,view.d);
+  if(S.skipped[dk]) return {complete:true, missing:[], skipped:true, reason:S.skipped[dk].reason};
   const missing=[];
   const doneCount=(S.done[dk]||[]).length;
   if(doneCount<day.exercises.length) missing.push((day.exercises.length-doneCount)+" oefening(en)");
@@ -1081,6 +1100,8 @@ function dayShareText(p,wk,day){
   const L=[];
   L.push(`Training — ${p.name} · Week ${view.w} · ${dow}${day.label?" · "+day.label:""}`);
   L.push(new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"2-digit",month:"long",year:"numeric"}));
+  const dkSkip=dayKey(p.id,view.w,view.d);
+  if(S.skipped[dkSkip]) L.push(`⏭ Overgeslagen — reden: ${S.skipped[dkSkip].reason}`);
   L.push("");
   let totalVolume=0, totalSets=0, loggedCount=0;
   day.exercises.forEach((ex,i)=>{
@@ -1154,15 +1175,26 @@ async function shareDay(p,wk,day){
 }
 function renderDay(a){
   const p=prog(view.pid);const wk=p.weeks.find(x=>x.n===view.w);const day=wk.days[view.d];
-  const done=S.done[dayKey(p.id,view.w,view.d)]||[];
+  const dk=dayKey(p.id,view.w,view.d);
+  const done=S.done[dk]||[];
+  const skipInfo=S.skipped[dk];
 
   const dcInfo=dayCompleteInfo(p,day);
-  const statusBanner=el("div",dcInfo.complete?"bkok":"bkwarn",
-    dcInfo.complete
-      ? "✓ Dag compleet — alles gelogd, klaar om te delen."
-      : "Nog niet compleet: "+esc(dcInfo.missing.join(", "))+".");
-  statusBanner.style.marginBottom="14px";
+  const statusBanner=el("div",skipInfo?"bkwarn":(dcInfo.complete?"bkok":"bkwarn"),
+    skipInfo
+      ? "⏭ Overgeslagen — reden: "+esc(skipInfo.reason)
+      : (dcInfo.complete
+          ? "✓ Dag compleet — alles gelogd, klaar om te delen."
+          : "Nog niet compleet: "+esc(dcInfo.missing.join(", "))+".") );
+  statusBanner.style.marginBottom="10px";
   a.appendChild(statusBanner);
+
+  const skipBtn=el("button","btn ghost small",skipInfo?"Overslaan ongedaan maken":"Training overslaan");
+  skipBtn.style.marginBottom="14px";
+  skipBtn.onclick=skipInfo
+    ? ()=>{ delete S.skipped[dk]; save(); render(); toast("Ongedaan gemaakt."); }
+    : openSkipDay;
+  a.appendChild(skipBtn);
 
   const l=el("div","exlist");
   day.exercises.forEach((ex,i)=>{
@@ -1188,7 +1220,6 @@ function renderDay(a){
   });
   a.appendChild(l);
 
-  const dk=dayKey(p.id,view.w,view.d);
   const cardioSec=el("div","subsec");
   cardioSec.appendChild(el("span","eyebrow","Cardio & stappen"));
   const cardioList=el("div","hist");
@@ -1226,6 +1257,36 @@ function renderDay(a){
   shareBtn.style.marginTop="14px";
   shareBtn.onclick=()=>shareDay(p,wk,day);
   a.appendChild(shareBtn);
+}
+function openSkipDay(){
+  const p=prog(view.pid);const dk=dayKey(p.id,view.w,view.d);
+  const existing=S.skipped[dk];
+  sheetState={skip:{reason:existing?existing.reason:""}};
+  const host=$("#sheetHost");host.innerHTML="";
+  const sc=el("div","scrim");sc.onclick=closeSheet;
+  const sh=el("div","sheet");sh.appendChild(el("div","grab"));sh.appendChild(el("div","sheet-in"));
+  host.appendChild(sc);host.appendChild(sh);
+  requestAnimationFrame(()=>{sc.classList.add("show");sh.classList.add("show")});
+  drawSkipDay();
+}
+function drawSkipDay(){
+  const inr=$(".sheet-in");inr.innerHTML="";
+  inr.appendChild(el("div","eyebrow","Training overslaan"));
+  inr.appendChild(el("h2",null,"Waarom sla je deze training over?"));
+  inr.appendChild(el("div","prose","Een reden is verplicht — zo blijft je weekrapport kloppen en schuift de app automatisch door naar de volgende training in plaats van hier te blijven hangen."));
+  const ta=el("textarea","namein");ta.rows=3;ta.placeholder="bv. geen tijd, ziek, blessure…";
+  ta.value=sheetState.skip.reason||"";
+  ta.oninput=()=>sheetState.skip.reason=ta.value;
+  inr.appendChild(ta);
+  const b=el("button","btn","Bevestig overslaan");
+  b.onclick=()=>{
+    const reason=(sheetState.skip.reason||"").trim();
+    if(!reason){toast("Vul een reden in.");return;}
+    const p=prog(view.pid);const dk=dayKey(p.id,view.w,view.d);
+    S.skipped[dk]={reason,date:new Date().toLocaleDateString("nl-NL",{day:"2-digit",month:"short"}),ts:Date.now()};
+    save();closeSheet();render();toast("Training overgeslagen.");
+  };
+  inr.appendChild(b);
 }
 function fmt(n){return n==null||n===""?"—":(Math.round(n*10)/10).toString().replace(".",",")}
 function parseNum(v){return parseFloat(String(v).replace(",","."))}
@@ -1611,11 +1672,11 @@ function drawBackup(){
   inr.appendChild(rs);
 }
 function exportCode(){try{return btoa(unescape(encodeURIComponent(JSON.stringify(
-  {v:2,log:S.log,done:S.done,cardio:S.cardio,exNote:S.exNote,theme:S.theme,dayCardio:S.dayCardio,daySteps:S.daySteps}))))}catch(e){return""}}
+  {v:2,log:S.log,done:S.done,cardio:S.cardio,exNote:S.exNote,theme:S.theme,dayCardio:S.dayCardio,daySteps:S.daySteps,skipped:S.skipped}))))}catch(e){return""}}
 function importCode(str){try{const o=JSON.parse(decodeURIComponent(escape(atob(String(str).trim()))));
   if(typeof o!=="object"||!o)return false;
   S.log=o.log||{};S.done=o.done||{};S.cardio=o.cardio||[];S.exNote=o.exNote||{};
-  S.dayCardio=o.dayCardio||{};S.daySteps=o.daySteps||{};
+  S.dayCardio=o.dayCardio||{};S.daySteps=o.daySteps||{};S.skipped=o.skipped||{};
   if(o.theme){S.theme=o.theme;document.documentElement.setAttribute("data-theme",o.theme)}
   save();S._backupAt=S._mtime;writeLS();return true}catch(e){return false}}
 
