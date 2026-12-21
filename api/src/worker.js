@@ -1,0 +1,567 @@
+// Muscle Screamer API — Cloudflare Worker.
+// 1) Opslag voor de app (dagoverzicht, eten) — alleen met de geheime koppelcode.
+// 2) Web Push-meldingen voor het vasten (cron elke 5 minuten).
+// 3) MCP-server (ChatGPT-plugin) zodat DOT eten kan loggen en je dag kan lezen.
+
+const ALLOWED_ORIGINS = ["https://turbonicoo.github.io"];
+const SERVER_INFO = { name: "muscle-screamer", title: "Muscle Screamer", version: "1.0.0" };
+
+/* ---------------- hulpfuncties ---------------- */
+const enc = new TextEncoder();
+export function b64u(buf) {
+  const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+export function unb64u(s) {
+  s = String(s).replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
+function concat(...arrs) {
+  const out = new Uint8Array(arrs.reduce((a, x) => a + x.length, 0));
+  let o = 0;
+  for (const a of arrs) { out.set(a, o); o += a.length; }
+  return out;
+}
+function safeEqual(a, b) {
+  a = String(a || ""); b = String(b || "");
+  if (a.length !== b.length || !a.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+async function sha(s) { return b64u(await crypto.subtle.digest("SHA-256", enc.encode(s))).slice(0, 22); }
+const num = (v) => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(",", ".")); return isFinite(n) ? n : 0; };
+const r1 = (n) => Math.round(n * 10) / 10;
+
+export function localParts(tz, d = new Date()) {
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute, time: `${p.hour}:${p.minute}` };
+}
+export function zonedTs(tz, date, time) {
+  const [y, m, d] = date.split("-").map(Number);
+  const [h, mi] = time.split(":").map(Number);
+  const guess = Date.UTC(y, m - 1, d, h, mi);
+  const lp = localParts(tz, new Date(guess));
+  const [ly, lm, ld] = lp.date.split("-").map(Number);
+  const asUtc = Date.UTC(ly, lm - 1, ld, Math.floor(lp.min / 60), lp.min % 60);
+  return guess - (asUtc - guess);
+}
+const hm = (s) => { const [h, m] = String(s || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+export function inFast(fast, min) {
+  if (!fast || !fast.on) return false;
+  const st = hm(fast.start), en = hm(fast.end);
+  return st > en ? (min >= st || min < en) : (min >= st && min < en);
+}
+
+/* ---------------- opslag (KV, met indexen i.p.v. list) ---------------- */
+async function getJSON(env, k, dflt) { const v = await env.KV.get(k, "json"); return v == null ? dflt : v; }
+const putJSON = (env, k, v, opt) => env.KV.put(k, JSON.stringify(v), opt);
+
+async function foodDays(env) { return getJSON(env, "food:index", []); }
+async function foodForDate(env, date) { return getJSON(env, "food:" + date, []); }
+async function saveFood(env, entry) {
+  const day = await foodForDate(env, entry.date);
+  const i = day.findIndex((x) => x.id === entry.id);
+  if (i >= 0) day[i] = entry; else day.push(entry);
+  day.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  await putJSON(env, "food:" + entry.date, day);
+  const idx = await foodDays(env);
+  if (!idx.includes(entry.date)) { idx.push(entry.date); idx.sort(); await putJSON(env, "food:index", idx.slice(-400)); }
+}
+async function deleteFood(env, id) {
+  const idx = await foodDays(env);
+  for (const d of idx.slice(-90).reverse()) {
+    const day = await foodForDate(env, d);
+    const i = day.findIndex((x) => x.id === id);
+    if (i >= 0) { day.splice(i, 1); await putJSON(env, "food:" + d, day); return true; }
+  }
+  return false;
+}
+function cleanItem(it) {
+  return {
+    name: String(it.name || it.naam || "?").slice(0, 120),
+    grams: r1(num(it.grams ?? it.gram)),
+    kcal: Math.round(num(it.kcal)),
+    p: r1(num(it.p ?? it.protein_g ?? it.eiwit)),
+    c: r1(num(it.c ?? it.carbs_g ?? it.kh)),
+    f: r1(num(it.f ?? it.fat_g ?? it.vet)),
+  };
+}
+function cleanEntry(e) {
+  const items = (Array.isArray(e.items) && e.items.length ? e.items : [e]).slice(0, 40).map(cleanItem);
+  const t = items.reduce((a, i) => ({ kcal: a.kcal + i.kcal, p: a.p + i.p, c: a.c + i.c, f: a.f + i.f }), { kcal: 0, p: 0, c: 0, f: 0 });
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : null;
+  const time = /^\d{2}:\d{2}$/.test(e.time) ? e.time : null;
+  if (!date || !time) throw new Error("datum/tijd ontbreekt");
+  return {
+    id: String(e.id || crypto.randomUUID()).slice(0, 40), ts: num(e.ts) || Date.now(), date, time,
+    name: String(e.name || items.map((i) => i.name).join(", ")).slice(0, 160), items,
+    kcal: Math.round(t.kcal), p: r1(t.p), c: r1(t.c), f: r1(t.f),
+    src: e.src === "dot" ? "dot" : "hand", note: String(e.note || "").slice(0, 500),
+  };
+}
+const totals = (list) => list.reduce((a, f) => ({ kcal: a.kcal + num(f.kcal), p: r1(a.p + num(f.p)), c: r1(a.c + num(f.c)), f: r1(a.f + num(f.f)) }), { kcal: 0, p: 0, c: 0, f: 0 });
+
+/* ---------------- Web Push (RFC 8291 aes128gcm + VAPID) ---------------- */
+async function hkdf(salt, ikm, info, len) {
+  const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, len * 8));
+}
+export async function encryptPayload(p256dh, auth, plaintext, opts = {}) {
+  const uaPub = unb64u(p256dh), authSecret = unb64u(auth);
+  const as = opts.asKeys || await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", as.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", uaPub, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, as.privateKey, 256));
+  const ikm = await hkdf(authSecret, shared, concat(enc.encode("WebPush: info\0"), uaPub, asPub), 32);
+  const salt = opts.salt || crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, enc.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(salt, ikm, enc.encode("Content-Encoding: nonce\0"), 12);
+  const key = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, concat(plaintext, new Uint8Array([2]))));
+  const header = new Uint8Array(21 + asPub.length);
+  header.set(salt, 0);
+  new DataView(header.buffer).setUint32(16, 4096);
+  header[20] = asPub.length;
+  header.set(asPub, 21);
+  return concat(header, ct);
+}
+async function vapidJwt(env, aud) {
+  const jwk = JSON.parse(env.VAPID_PRIVATE_JWK);
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const h = b64u(enc.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const p = b64u(enc.encode(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: env.VAPID_SUB })));
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(h + "." + p));
+  return h + "." + p + "." + b64u(sig);
+}
+async function sendPush(env, sub, msg) {
+  const body = await encryptPayload(sub.keys.p256dh, sub.keys.auth, enc.encode(JSON.stringify(msg)));
+  const jwt = await vapidJwt(env, new URL(sub.endpoint).origin);
+  const r = await fetch(sub.endpoint, {
+    method: "POST",
+    headers: { TTL: "3600", Urgency: "high", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", Authorization: `vapid t=${jwt}, k=${env.VAPID_PUBLIC}` },
+    body,
+  });
+  return r.status;
+}
+async function pushSubs(env) {
+  const ids = await getJSON(env, "push:index", []);
+  const out = [];
+  for (const id of ids) { const s = await getJSON(env, "push:" + id, null); if (s) out.push({ id, ...s }); }
+  return out;
+}
+async function removeSub(env, id) {
+  await env.KV.delete("push:" + id);
+  const ids = (await getJSON(env, "push:index", [])).filter((x) => x !== id);
+  await putJSON(env, "push:index", ids);
+}
+async function deliver(env, s, msg) {
+  const st = await sendPush(env, s.sub, msg);
+  if (st === 404 || st === 410) await removeSub(env, s.id);
+  return st;
+}
+
+export async function cron(env, now = new Date()) {
+  const sent = [];
+  for (const s of await pushSubs(env)) {
+    const fast = s.fast || {};
+    if (!fast.on) continue;
+    const tz = s.tz || "Europe/Amsterdam";
+    const lp = localParts(tz, now);
+    const due = [];
+    const end = hm(fast.end), start = hm(fast.start);
+    const winLen = ((start - end) + 1440) % 1440 || 1440;
+    const fastLen = 1440 - winLen;
+    if (lp.min >= end && lp.min < end + 5) due.push(["eten", { title: "Je mag eten! 🍽", body: `Je ${Math.round(fastLen / 60)} uur vasten zit erop. Eetvenster tot ${fast.start}.`, tag: "fast", url: "./index.html" }]);
+    const warn = (start - 30 + 1440) % 1440;
+    if (lp.min >= warn && lp.min < warn + 5) due.push(["sluit", { title: "Nog 30 minuten eten", body: `Om ${fast.start} begint je vasten, tot ${fast.end} morgen.`, tag: "fast", url: "./index.html" }]);
+    for (const [kind, msg] of due) {
+      const k = `sent:${s.id}:${lp.date}:${kind}`;
+      if (await env.KV.get(k)) continue;
+      await env.KV.put(k, "1", { expirationTtl: 172800 });
+      sent.push([kind, await deliver(env, s, msg)]);
+    }
+  }
+  return sent;
+}
+
+/* ---------------- MCP (ChatGPT-plugin) ---------------- */
+const TOOLS = [
+  {
+    name: "log_meal", title: "Maaltijd loggen",
+    description: "Zet een maaltijd in de Muscle Screamer-app van de gebruiker. Schat zelf per product het gewicht (gram) en kcal, eiwit, koolhydraten en vet (bv. uit een foto of beschrijving) en geef die hier door. Geeft daarna het dagtotaal en wat er over is t.o.v. het doel.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        meal_name: { type: "string", description: "Korte naam, bv. 'Lunch' of 'Kwark met blauwe bessen'" },
+        items: {
+          type: "array", minItems: 1, description: "Producten in de maaltijd",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" }, grams: { type: "number", description: "geschatte hoeveelheid in gram" },
+              kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" },
+            },
+            required: ["name", "grams", "kcal", "protein_g", "carbs_g", "fat_g"],
+          },
+        },
+        date: { type: "string", description: "YYYY-MM-DD; weglaten = vandaag" },
+        time: { type: "string", description: "HH:MM lokale tijd; weglaten = nu" },
+        note: { type: "string", description: "Optioneel: hoe zeker de schatting is, aannames (olie, saus)" },
+      },
+      required: ["items"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "get_day_summary", title: "Dagoverzicht",
+    description: "Overzicht van één dag uit de Muscle Screamer-app: geplande en gedane training, cardio, stappen (en doel), kniecheck, geschat verbruik, kcal- en eiwitdoel, wat er gegeten is, en het vastenvenster (16:8). Gebruik dit voor voedings- en trainingsadvies.",
+    inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD; weglaten = vandaag" } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_week_summary", title: "Weekoverzicht",
+    description: "Compact overzicht van de laatste 7 dagen: per dag training, cardio, stappen, verbruik en gegeten kcal/eiwit, plus de planning voor de komende dagen.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "list_meals", title: "Maaltijden van een dag",
+    description: "Lijst van gelogde maaltijden (met id) op een dag.",
+    inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD; weglaten = vandaag" } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "delete_meal", title: "Maaltijd verwijderen",
+    description: "Verwijder een eerder gelogde maaltijd (bv. dubbel gelogd). Gebruik eerst list_meals voor het id.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_training_plan", title: "Trainingsschema inzien",
+    description: "Het trainingsschema uit de app: het actieve programma, de huidige en volgende week met per trainingsdag de oefeningen (sets, reps, RPE, rust), wat al gedaan is, de laatst gelogde gewichten per oefening, het loop/fietsplan en actieve aanpassingen. Gebruik dit vóór je de training bijstelt.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "adjust_exercise", title: "Oefening bijstellen",
+    description: "Pas een oefening in het schema aan, bv. bij klachten (knie, onderarm/pezen), vermoeidheid of te weinig progressie. Werkt op alle dagen waar die oefening in het programma staat, optioneel beperkt tot een weekbereik. Gebruik exact de oefeningnaam uit get_training_plan. De gebruiker ziet de reden in de app en kan het terugdraaien. Wees terughoudend: kleine stappen, en leg uit waarom.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        program_id: { type: "string", description: "id uit get_training_plan; weglaten = actief programma" },
+        exercise_name: { type: "string", description: "exacte naam van de oefening" },
+        from_week: { type: "integer", description: "vanaf week (weglaten = huidige week)" },
+        to_week: { type: "integer", description: "t/m week (weglaten = einde programma)" },
+        changes: {
+          type: "object",
+          properties: {
+            sets: { type: "integer", minimum: 0, maximum: 8 },
+            reps: { type: "string", description: "bv. '10-12' of '30 sec'" },
+            rpe: { type: "string", description: "bv. '6-7'" },
+            rest: { type: "string", description: "bv. '90 sec'" },
+            replace_with: { type: "string", description: "naam van een vervangende oefening" },
+            replace_howto: { type: "string", description: "korte uitvoering (Nederlands) van de vervangende oefening" },
+            replace_equipment: { type: "string", enum: ["barbell", "dumbbell", "cable", "machine", "smith", "band", "bodyweight"] },
+            skip: { type: "boolean", description: "oefening (tijdelijk) overslaan" },
+            note: { type: "string", description: "extra aanwijzing die bij de oefening getoond wordt" },
+          },
+        },
+        reason: { type: "string", description: "korte reden, wordt in de app getoond" },
+      },
+      required: ["exercise_name", "changes", "reason"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "adjust_cardio_plan", title: "Loopplan / stappen bijstellen",
+    description: "Stel het opbouwplan bij: zet het hardloopniveau op een andere stap (1 = laagste, bv. terug bij knieklachten), laat de volgende hardloopsessie vervangen door fietsen, of pas het dagelijkse stappendoel aan. De gebruiker ziet de reden en kan het terugdraaien.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        run_step: { type: "integer", minimum: 1, maximum: 20, description: "nieuwe hardloopstap (1–20)" },
+        bike_next_run: { type: "boolean", description: "volgende hardloopsessie wordt fietsen" },
+        steps_target: { type: "integer", minimum: 2000, maximum: 20000, description: "nieuw dagelijks stappendoel (weglaten = plan volgen)" },
+        reason: { type: "string" },
+      },
+      required: ["reason"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "list_adjustments", title: "Aanpassingen bekijken",
+    description: "Alle actieve aanpassingen die eerder aan het schema of het loopplan zijn gedaan (met id).",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "undo_adjustment", title: "Aanpassing terugdraaien",
+    description: "Draai een eerdere aanpassing terug (id uit list_adjustments).",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+];
+
+async function adjList(env) { return getJSON(env, "adj", []); }
+async function addAdj(env, a) {
+  const list = await adjList(env);
+  list.push(a);
+  await putJSON(env, "adj", list.slice(-100));
+  return a;
+}
+async function removeAdj(env, id) {
+  const list = await adjList(env);
+  const n = list.filter((a) => a.id !== id);
+  await putJSON(env, "adj", n);
+  return n.length !== list.length;
+}
+
+async function appState(env) { return getJSON(env, "state", null); }
+function tzOf(state) { return (state && state.tz) || "Europe/Amsterdam"; }
+
+async function daySummary(env, state, date) {
+  const food = await foodForDate(env, date);
+  const t = totals(food);
+  const d = state && (state.days || []).find((x) => x.date === date);
+  const en = d && d.energy;
+  return {
+    date,
+    appData: d ? "ok" : "geen app-gegevens voor deze dag (app niet geopend of ouder dan 14 dagen)",
+    weekday: d && d.weekday, planWeek: d && d.planWeek, planned: d && d.planned,
+    strength: d ? d.strength : [], cardio: d ? d.cardio : [],
+    steps: d && d.steps, stepsTarget: d && d.stepsTarget, weightKg: d && d.weightKg,
+    energyEstimateKcal: en ? { restingTimes1_2: en.base, steps: en.steps, cardio: en.cardio, strength: en.strength, total: en.total } : null,
+    targets: en ? { kcal: en.target, protein_g: en.protein, goal: en.goal === "af" ? "afvallen" : en.goal === "aan" ? "spiermassa" : "onderhoud" } : null,
+    eaten: { kcal: Math.round(t.kcal), protein_g: t.p, carbs_g: t.c, fat_g: t.f, meals: food.map((f) => ({ id: f.id, time: f.time, name: f.name, kcal: f.kcal, protein_g: f.p })) },
+    remaining: en ? { kcal: en.target - Math.round(t.kcal), protein_g: r1(en.protein - t.p) } : null,
+    fasting: state && state.fast,
+    running: state && state.run,
+  };
+}
+
+async function callTool(env, name, args) {
+  args = args || {};
+  const state = await appState(env);
+  const tz = tzOf(state);
+  const now = localParts(tz);
+  const dateArg = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : now.date);
+  if (name === "log_meal") {
+    const date = dateArg(args.date);
+    const time = /^\d{1,2}:\d{2}$/.test(args.time || "") ? args.time.padStart(5, "0") : (date === now.date ? now.time : "12:30");
+    if (!Array.isArray(args.items) || !args.items.length) throw new Error("items is verplicht");
+    const entry = cleanEntry({ name: args.meal_name, items: args.items, date, time, ts: zonedTs(tz, date, time), src: "dot", note: args.note });
+    await saveFood(env, entry);
+    const sum = await daySummary(env, state, date);
+    const warn = inFast(state && state.fast, hm(time)) ? `Let op: ${time} valt in je vastenvenster (${state.fast.start}–${state.fast.end}).` : null;
+    return {
+      text: `Gelogd: ${entry.name} — ${entry.kcal} kcal, ${entry.p} g eiwit (id ${entry.id}). Vandaag: ${sum.eaten.kcal} kcal, ${sum.eaten.protein_g} g eiwit` +
+        (sum.remaining ? `; nog ${sum.remaining.kcal} kcal en ${sum.remaining.protein_g} g eiwit tot je doel.` : ".") + (warn ? " " + warn : ""),
+      data: { logged: entry, day: sum, warning: warn },
+    };
+  }
+  if (name === "get_day_summary") {
+    const s = await daySummary(env, state, dateArg(args.date));
+    return { text: JSON.stringify(s), data: s };
+  }
+  if (name === "get_week_summary") {
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = localParts(tz, new Date(Date.now() - i * 864e5)).date;
+      const s = await daySummary(env, state, d);
+      days.push({ date: d, planned: s.planned && s.planned.title, strengthSets: s.strength.length, cardio: s.cardio, steps: s.steps, stepsTarget: s.stepsTarget,
+        burnedKcal: s.energyEstimateKcal && s.energyEstimateKcal.total, targetKcal: s.targets && s.targets.kcal, eatenKcal: s.eaten.kcal, protein_g: s.eaten.protein_g });
+    }
+    const out = { days, upcoming: (state && state.upcoming) || [], running: state && state.run, activeProgram: state && state.activeProgram, fasting: state && state.fast };
+    return { text: JSON.stringify(out), data: out };
+  }
+  if (name === "get_training_plan") {
+    const t = (state && state.training) || null;
+    const out = { training: t || "nog geen schema ontvangen — open de app één keer", upcoming: (state && state.upcoming) || [], running: state && state.run, adjustments: await adjList(env) };
+    return { text: JSON.stringify(out), data: out };
+  }
+  if (name === "adjust_exercise") {
+    const t = state && state.training;
+    const pid = args.program_id || (t && t.program && t.program.id);
+    if (!pid) throw new Error("programma onbekend — roep eerst get_training_plan aan");
+    const ch = args.changes || {};
+    const changes = {};
+    if (Number.isInteger(ch.sets)) changes.sets = Math.max(0, Math.min(8, ch.sets));
+    for (const k of ["reps", "rpe", "rest", "replace_with", "replace_howto", "note"]) if (ch[k]) changes[k] = String(ch[k]).slice(0, k === "replace_howto" ? 800 : 120);
+    if (ch.replace_equipment) changes.replace_equipment = String(ch.replace_equipment);
+    if (ch.skip === true) changes.skip = true;
+    if (!Object.keys(changes).length) throw new Error("geen wijzigingen opgegeven");
+    const known = t && t.exerciseNames ? t.exerciseNames : null;
+    if (known && pid === t.program.id && !known.includes(args.exercise_name)) throw new Error("oefening niet gevonden in het actieve programma; gebruik de exacte naam uit get_training_plan");
+    const a = await addAdj(env, { id: crypto.randomUUID().slice(0, 8), type: "exercise", program: pid, exercise: String(args.exercise_name).slice(0, 120),
+      fromWeek: Number.isInteger(args.from_week) ? args.from_week : (t && t.program && t.program.id === pid ? t.program.currentWeek : 1),
+      toWeek: Number.isInteger(args.to_week) ? args.to_week : null, changes, reason: String(args.reason || "").slice(0, 300), at: Date.now(), by: "DOT" });
+    return { text: `Aangepast (${a.id}): ${a.exercise} vanaf week ${a.fromWeek}${a.toWeek ? " t/m " + a.toWeek : ""}. De app neemt het binnen een minuut over; de gebruiker ziet de reden en kan het terugdraaien.`, data: a };
+  }
+  if (name === "adjust_cardio_plan") {
+    const changes = {};
+    if (Number.isInteger(args.run_step)) changes.runLevel = Math.max(0, Math.min(19, args.run_step - 1));
+    if (args.bike_next_run === true) changes.bikeNext = true;
+    if (Number.isInteger(args.steps_target)) changes.stepsTarget = Math.max(2000, Math.min(20000, args.steps_target));
+    if (!Object.keys(changes).length) throw new Error("geen wijzigingen opgegeven");
+    const a = await addAdj(env, { id: crypto.randomUUID().slice(0, 8), type: "cardio", changes, reason: String(args.reason || "").slice(0, 300), at: Date.now(), by: "DOT" });
+    return { text: `Opbouwplan aangepast (${a.id}). De app neemt het binnen een minuut over.`, data: a };
+  }
+  if (name === "list_adjustments") {
+    const list = await adjList(env);
+    return { text: JSON.stringify(list), data: { adjustments: list } };
+  }
+  if (name === "undo_adjustment") {
+    const ok = await removeAdj(env, String(args.id || ""));
+    return { text: ok ? "Teruggedraaid." : "Niet gevonden.", data: { removed: ok } };
+  }
+  if (name === "list_meals") {
+    const food = await foodForDate(env, dateArg(args.date));
+    return { text: JSON.stringify(food), data: { meals: food } };
+  }
+  if (name === "delete_meal") {
+    const ok = await deleteFood(env, String(args.id || ""));
+    return { text: ok ? "Verwijderd." : "Niet gevonden.", data: { deleted: ok } };
+  }
+  throw new Error("onbekende tool: " + name);
+}
+
+async function mcpMessage(env, msg) {
+  const { id, method, params } = msg || {};
+  const isNote = id === undefined || id === null;
+  const ok = (result) => ({ jsonrpc: "2.0", id, result });
+  const err = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
+  try {
+    if (method === "initialize") {
+      return ok({
+        protocolVersion: (params && params.protocolVersion) || "2025-06-18",
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER_INFO,
+        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
+      });
+    }
+    if (isNote) return null;
+    if (method === "ping") return ok({});
+    if (method === "tools/list") return ok({ tools: TOOLS });
+    if (method === "tools/call") {
+      try {
+        const r = await callTool(env, params && params.name, params && params.arguments);
+        return ok({ content: [{ type: "text", text: r.text }], structuredContent: r.data, isError: false });
+      } catch (e) {
+        return ok({ content: [{ type: "text", text: "Fout: " + (e && e.message || e) }], isError: true });
+      }
+    }
+    if (method === "resources/list") return ok({ resources: [] });
+    if (method === "prompts/list") return ok({ prompts: [] });
+    return err(-32601, "Methode niet ondersteund: " + method);
+  } catch (e) {
+    return err(-32603, String(e && e.message || e));
+  }
+}
+
+async function handleMcp(req, env) {
+  if (req.method === "GET") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
+  if (req.method === "DELETE") return new Response(null, { status: 204 });
+  if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
+  let body;
+  try { body = await req.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400); }
+  if (Array.isArray(body)) {
+    const out = (await Promise.all(body.map((m) => mcpMessage(env, m)))).filter(Boolean);
+    return out.length ? json(out) : new Response(null, { status: 202 });
+  }
+  const r = await mcpMessage(env, body);
+  return r ? json(r) : new Response(null, { status: 202 });
+}
+
+/* ---------------- HTTP ---------------- */
+function json(obj, status = 200, extra = {}) {
+  return new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
+}
+function cors(req) {
+  const o = req.headers.get("Origin") || "";
+  const ok = ALLOWED_ORIGINS.includes(o) || /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(o);
+  return ok ? { "Access-Control-Allow-Origin": o, "Vary": "Origin", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Max-Age": "86400" } : {};
+}
+
+async function handleApi(req, env, url) {
+  const p = url.pathname;
+  if (p === "/api/state" && req.method === "POST") {
+    const s = await req.json();
+    if (!s || !Array.isArray(s.days)) return json({ error: "ongeldig" }, 400);
+    await putJSON(env, "state", { ...s, receivedAt: Date.now() });
+    return json({ ok: true });
+  }
+  if (p === "/api/ping") return json({ ok: true });
+  if (p === "/api/food" && req.method === "GET") {
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("from") || "") ? url.searchParams.get("from") : "0000-00-00";
+    const days = (await foodDays(env)).filter((d) => d >= from);
+    const entries = [];
+    for (const d of days) entries.push(...(await foodForDate(env, d)));
+    return json({ entries });
+  }
+  if (p === "/api/food" && req.method === "POST") {
+    let e;
+    try { e = cleanEntry(await req.json()); } catch (x) { return json({ error: String(x.message || x) }, 400); }
+    await saveFood(env, e);
+    return json({ ok: true, entry: e });
+  }
+  if (p.startsWith("/api/food/") && req.method === "DELETE") {
+    await deleteFood(env, decodeURIComponent(p.slice(10)));
+    return json({ ok: true });
+  }
+  if (p === "/api/adjust" && req.method === "GET") return json({ list: await adjList(env) });
+  if (p.startsWith("/api/adjust/") && req.method === "DELETE") { await removeAdj(env, decodeURIComponent(p.slice(12))); return json({ ok: true }); }
+  if (p === "/api/push" && req.method === "POST") {
+    const b = await req.json();
+    const sub = b && b.sub;
+    if (!sub || !/^https:\/\//.test(sub.endpoint || "") || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return json({ error: "ongeldig abonnement" }, 400);
+    const id = await sha(sub.endpoint);
+    await putJSON(env, "push:" + id, { sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, fast: b.fast || {}, tz: b.tz || "Europe/Amsterdam", at: Date.now() });
+    const ids = await getJSON(env, "push:index", []);
+    if (!ids.includes(id)) { ids.push(id); await putJSON(env, "push:index", ids.slice(-10)); }
+    return json({ ok: true });
+  }
+  if (p === "/api/push" && req.method === "DELETE") {
+    const b = await req.json().catch(() => ({}));
+    if (b && b.endpoint) await removeSub(env, await sha(b.endpoint));
+    return json({ ok: true });
+  }
+  if (p === "/api/push/test" && req.method === "POST") {
+    const res = [];
+    for (const s of await pushSubs(env)) res.push(await deliver(env, s, { title: "Muscle Screamer", body: "Testmelding: meldingen werken ✓", tag: "test" }));
+    return json({ ok: true, sent: res });
+  }
+  return json({ error: "niet gevonden" }, 404);
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const ch = cors(req);
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: ch });
+    if (url.pathname === "/" ) return new Response("Muscle Screamer API", { headers: { "Content-Type": "text/plain" } });
+    if (url.pathname === "/api/vapid") return json({ key: env.VAPID_PUBLIC }, 200, ch);
+    if (url.pathname.startsWith("/mcp/")) {
+      if (!safeEqual(url.pathname.slice(5).replace(/\/$/, ""), env.TOKEN)) return new Response("Not found", { status: 404 });
+      return handleMcp(req, env);
+    }
+    if (url.pathname.startsWith("/api/")) {
+      const auth = req.headers.get("Authorization") || "";
+      if (!safeEqual(auth.replace(/^Bearer\s+/i, ""), env.TOKEN)) return json({ error: "geen toegang" }, 401, ch);
+      try {
+        const r = await handleApi(req, env, url);
+        for (const [k, v] of Object.entries(ch)) r.headers.set(k, v);
+        return r;
+      } catch (e) {
+        return json({ error: "serverfout" }, 500, ch);
+      }
+    }
+    return new Response("Not found", { status: 404 });
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(cron(env, new Date(event.scheduledTime)));
+  },
+};

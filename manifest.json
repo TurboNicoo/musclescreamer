@@ -1,13 +1,13 @@
 {
   "name": "Muscle Screamer",
   "short_name": "Muscle Screamer",
-  "description": "Eigen 13-weekse basisprogramma + Mountain Dog 2.0 trainingslog",
+  "description": "Opbouw, eigen basisprogramma en Mountain Dog 2.0 — training, cardio, vasten en voeding",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#120A1E",
-  "theme_color": "#FF5A1F",
+  "background_color": "#0E0D10",
+  "theme_color": "#0E0D10",
   "lang": "nl",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

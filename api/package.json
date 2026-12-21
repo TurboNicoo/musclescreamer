@@ -1,0 +1,13 @@
+{
+  "name": "musclescreamer-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "http_ece": "^1.2.3",
+    "wrangler": "^4"
+  }
+}

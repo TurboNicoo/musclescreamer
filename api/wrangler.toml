@@ -1,0 +1,16 @@
+name = "musclescreamer-api"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "KV"
+id = "c39efe102abf4dd1ab9ab8cd4bdc2667"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+VAPID_PUBLIC = "BHU312IfIMz53BdQnGVl0dtJMbAzCFAoMhusGsWZ2z4RKtFRc-uQX67RHpMo7qW19D8Wt7jw7vxvN4mGvuXIFv0"
+VAPID_SUB = "https://turbonicoo.github.io/musclescreamer/"
+# Geheimen (TOKEN, VAPID_PRIVATE_JWK) staan alleen in Cloudflare: `wrangler secret put`.

@@ -1,0 +1,141 @@
+// Lokale tests van de Worker — geen netwerk: KV en push-dienst zijn nagebootst.
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import * as ece from "http_ece";
+import worker, { encryptPayload, cron, zonedTs, localParts } from "../src/worker.js";
+
+class FakeKV {
+  constructor() { this.m = new Map(); }
+  async get(k, type) { const v = this.m.get(k); if (v == null) return null; return type === "json" ? JSON.parse(v) : v; }
+  async put(k, v) { this.m.set(k, v); }
+  async delete(k) { this.m.delete(k); }
+}
+function makeEnv() {
+  const { privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const jwk = privateKey.export({ format: "jwk" });
+  const pub = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, "base64url"), Buffer.from(jwk.y, "base64url")]).toString("base64url");
+  return { KV: new FakeKV(), TOKEN: "t".repeat(43), VAPID_PUBLIC: pub, VAPID_PRIVATE_JWK: JSON.stringify(jwk), VAPID_SUB: "https://example.test/" };
+}
+const B = "https://api.test";
+const call = (env, path, opt = {}) => worker.fetch(new Request(B + path, {
+  method: opt.method || "GET",
+  headers: { "Content-Type": "application/json", ...(opt.auth === false ? {} : { Authorization: "Bearer " + env.TOKEN }), ...(opt.headers || {}) },
+  body: opt.body ? JSON.stringify(opt.body) : undefined,
+}), env);
+const mcp = async (env, method, params, id = 1) => (await (await call(env, "/mcp/" + env.TOKEN, { method: "POST", auth: false, body: { jsonrpc: "2.0", id, method, params } })).json());
+
+test("push-payload is te ontsleutelen door de ontvanger (RFC 8291)", async () => {
+  const ua = crypto.createECDH("prime256v1"); ua.generateKeys();
+  const auth = crypto.randomBytes(16);
+  const body = await encryptPayload(ua.getPublicKey().toString("base64url"), auth.toString("base64url"), new TextEncoder().encode('{"title":"hoi"}'));
+  const plain = ece.decrypt(Buffer.from(body), { version: "aes128gcm", privateKey: ua, authSecret: auth.toString("base64url") });
+  assert.equal(plain.toString(), '{"title":"hoi"}');
+});
+
+test("zonder of met verkeerde code geen toegang", async () => {
+  const env = makeEnv();
+  assert.equal((await call(env, "/api/ping", { auth: false })).status, 401);
+  assert.equal((await call(env, "/api/ping", { headers: { Authorization: "Bearer fout" } })).status, 401);
+  assert.equal((await call(env, "/api/ping")).status, 200);
+  assert.equal((await call(env, "/mcp/fout", { method: "POST", auth: false, body: {} })).status, 404);
+});
+
+test("CORS alleen voor de app", async () => {
+  const env = makeEnv();
+  const ok = await call(env, "/api/ping", { method: "OPTIONS", headers: { Origin: "https://turbonicoo.github.io" } });
+  assert.equal(ok.headers.get("Access-Control-Allow-Origin"), "https://turbonicoo.github.io");
+  const bad = await call(env, "/api/ping", { method: "OPTIONS", headers: { Origin: "https://evil.test" } });
+  assert.equal(bad.headers.get("Access-Control-Allow-Origin"), null);
+});
+
+test("eten van de app opslaan, ophalen en verwijderen", async () => {
+  const env = makeEnv();
+  const e = { id: "abc", ts: Date.now(), date: "2026-12-21", time: "12:30", name: "Kwark", items: [{ name: "Kwark", grams: 250, kcal: 150, p: 22, c: 9, f: 0 }], src: "hand" };
+  assert.equal((await call(env, "/api/food", { method: "POST", body: e })).status, 200);
+  let r = await (await call(env, "/api/food?from=2026-12-01")).json();
+  assert.equal(r.entries.length, 1);
+  assert.equal(r.entries[0].kcal, 150);
+  await call(env, "/api/food/abc", { method: "DELETE" });
+  r = await (await call(env, "/api/food?from=2026-12-01")).json();
+  assert.equal(r.entries.length, 0);
+  assert.equal((await call(env, "/api/food", { method: "POST", body: { name: "x" } })).status, 400);
+});
+
+test("MCP: initialize, tools, eten loggen via DOT en dagoverzicht", async () => {
+  const env = makeEnv();
+  const today = localParts("Europe/Amsterdam").date;
+  await call(env, "/api/state", { method: "POST", body: { tz: "Europe/Amsterdam", fast: { on: true, start: "20:00", end: "12:00" },
+    days: [{ date: today, weekday: "Maandag", planned: { type: "kracht", title: "Fullbody A" }, strength: [], cardio: [], steps: 6000, stepsTarget: 5000,
+      energy: { base: 2200, steps: 100, cardio: 0, strength: 300, total: 2600, target: 2100, protein: 184, goal: "af" } }],
+    training: { program: { id: "opbouw", name: "Opbouw — Fullbody", currentWeek: 1 }, weeks: [], exerciseNames: ["Leg press (feet high)"] } } });
+  const init = await mcp(env, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+  assert.equal(init.result.serverInfo.name, "muscle-screamer");
+  const note = await call(env, "/mcp/" + env.TOKEN, { method: "POST", auth: false, body: { jsonrpc: "2.0", method: "notifications/initialized" } });
+  assert.equal(note.status, 202);
+  const tl = await mcp(env, "tools/list", {});
+  assert.ok(tl.result.tools.some((t) => t.name === "log_meal"));
+  assert.ok(tl.result.tools.some((t) => t.name === "adjust_exercise"));
+  const lm = await mcp(env, "tools/call", { name: "log_meal", arguments: { meal_name: "Lunch", time: "13:00",
+    items: [{ name: "Volkoren brood", grams: 70, kcal: 170, protein_g: 7, carbs_g: 28, fat_g: 2 }, { name: "Eieren", grams: 100, kcal: 143, protein_g: 12.6, carbs_g: 0.7, fat_g: 9.5 }] } });
+  assert.equal(lm.result.isError, false);
+  assert.equal(lm.result.structuredContent.logged.kcal, 313);
+  assert.match(lm.result.content[0].text, /nog 1787 kcal/);
+  const early = await mcp(env, "tools/call", { name: "log_meal", arguments: { time: "09:00", items: [{ name: "Banaan", grams: 120, kcal: 105, protein_g: 1.3, carbs_g: 27, fat_g: 0.4 }] } });
+  assert.match(early.result.content[0].text, /vastenvenster/);
+  const ds = await mcp(env, "tools/call", { name: "get_day_summary", arguments: {} });
+  assert.equal(ds.result.structuredContent.eaten.kcal, 418);
+  const food = await (await call(env, "/api/food?from=" + today)).json();
+  assert.equal(food.entries.length, 2);
+  assert.equal(food.entries[0].src, "dot");
+});
+
+test("MCP: training inzien en bijstellen, onbekende oefening geweigerd, terugdraaien", async () => {
+  const env = makeEnv();
+  await call(env, "/api/state", { method: "POST", body: { tz: "Europe/Amsterdam", days: [],
+    training: { program: { id: "opbouw", name: "Opbouw", currentWeek: 2 }, weeks: [], exerciseNames: ["Leg press (feet high)"] } } });
+  const tp = await mcp(env, "tools/call", { name: "get_training_plan", arguments: {} });
+  assert.equal(tp.result.structuredContent.training.program.id, "opbouw");
+  const bad = await mcp(env, "tools/call", { name: "adjust_exercise", arguments: { exercise_name: "Squat", changes: { sets: 2 }, reason: "x" } });
+  assert.equal(bad.result.isError, true);
+  const ok = await mcp(env, "tools/call", { name: "adjust_exercise", arguments: { exercise_name: "Leg press (feet high)", changes: { sets: 2, rpe: "6" }, reason: "knie gevoelig" } });
+  assert.equal(ok.result.isError, false);
+  assert.equal(ok.result.structuredContent.fromWeek, 2);
+  const c = await mcp(env, "tools/call", { name: "adjust_cardio_plan", arguments: { run_step: 3, bike_next_run: true, reason: "vocht in knie" } });
+  assert.equal(c.result.structuredContent.changes.runLevel, 2);
+  let list = await (await call(env, "/api/adjust")).json();
+  assert.equal(list.list.length, 2);
+  await mcp(env, "tools/call", { name: "undo_adjustment", arguments: { id: ok.result.structuredContent.id } });
+  list = await (await call(env, "/api/adjust")).json();
+  assert.equal(list.list.length, 1);
+});
+
+test("tijdzone: 12:00 in Amsterdam", () => {
+  const ts = zonedTs("Europe/Amsterdam", "2026-12-21", "12:00");
+  assert.equal(new Date(ts).toISOString(), "2026-12-21T11:00:00.000Z");
+  const s = zonedTs("Europe/Amsterdam", "2027-07-01", "12:00");
+  assert.equal(new Date(s).toISOString(), "2027-07-01T10:00:00.000Z");
+});
+
+test("cron stuurt om 12:00 en 19:30 één melding, niet dubbel", async () => {
+  const env = makeEnv();
+  const ua = crypto.createECDH("prime256v1"); ua.generateKeys();
+  const sub = { endpoint: "https://push.example.test/abc", keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: crypto.randomBytes(16).toString("base64url") } };
+  await call(env, "/api/push", { method: "POST", body: { sub, fast: { on: true, start: "20:00", end: "12:00" }, tz: "Europe/Amsterdam" } });
+  const sent = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { sent.push({ url, init }); return new Response(null, { status: 201 }); };
+  try {
+    assert.deepEqual(await cron(env, new Date("2026-12-21T10:55:00Z")), []);
+    const a = await cron(env, new Date("2026-12-21T11:00:20Z"));
+    assert.deepEqual(a, [["eten", 201]]);
+    assert.deepEqual(await cron(env, new Date("2026-12-21T11:02:00Z")), []);
+    const b = await cron(env, new Date("2026-12-21T18:30:10Z"));
+    assert.deepEqual(b, [["sluit", 201]]);
+    assert.equal(sent.length, 2);
+    assert.match(sent[0].init.headers.Authorization, /^vapid t=.+, k=/);
+    globalThis.fetch = async () => new Response(null, { status: 410 });
+    await cron(env, new Date("2026-12-22T11:01:00Z"));
+    assert.deepEqual(await env.KV.get("push:index", "json"), []);
+  } finally { globalThis.fetch = orig; }
+});
