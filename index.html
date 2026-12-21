@@ -535,6 +535,10 @@
   @keyframes spark{0%{transform:translate(0,0) rotate(45deg) scale(1);opacity:1}100%{transform:translate(var(--dx),calc(var(--dy) + 60px)) rotate(225deg) scale(.3);opacity:0}}
   @media (prefers-reduced-motion:reduce){.card.todaycard,.heroart img,.sleepcard,.card.todaycard .btn::after{animation:none!important}}
 
+  .slotchip{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:6px 11px;border-radius:999px;border:1px dashed var(--hairline);background:none;
+    color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}.slotchip svg{width:14px;height:14px}
+  .slotchip.set{border-style:solid;border-color:color-mix(in srgb,var(--teal) 45%,transparent);color:var(--ink);background:color-mix(in srgb,var(--teal) 12%,transparent);font-family:"IBM Plex Mono"}
+  .shchip.slotc{background:color-mix(in srgb,var(--teal) 16%,transparent);color:var(--teal)}
   .timerbar{display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:center;padding:11px 14px;border-radius:16px;margin:0 0 12px;
     background:linear-gradient(135deg,color-mix(in srgb,var(--amber) 14%,var(--surface)),var(--surface));border:1px solid color-mix(in srgb,var(--amber) 30%,transparent);box-shadow:inset 0 1px 0 var(--hl),var(--depth)}
   .todaycard .timerbar{margin:12px 0 0}
@@ -584,7 +588,7 @@ const KEY="krachtlog_v2";
 let S=load();
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}}
 function writeLS(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};S.planSkip=S.planSkip||{};S.measure=S.measure||{};S.wellness=S.wellness||{};S.schedule=S.schedule||{shifts:{},sleep:null};S.schedule.shifts=S.schedule.shifts||{};S.schedPending=S.schedPending||{shifts:{}};S.sleep=S.sleep||{needH:8,plans:{}};S.sess=S.sess||[];S.timer=S.timer||null;S.sleep.plans=S.sleep.plans||{};S.wellPending=S.wellPending||[];S.foodDone=S.foodDone||{};S.foodDonePending=S.foodDonePending||[];S.measurePending=S.measurePending||[];if(S.targets===undefined)S.targets=null;S.targetsTs=S.targetsTs||0;
+function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};S.planSkip=S.planSkip||{};S.measure=S.measure||{};S.wellness=S.wellness||{};S.schedule=S.schedule||{shifts:{},sleep:null};S.schedule.shifts=S.schedule.shifts||{};S.schedPending=S.schedPending||{shifts:{}};S.sleep=S.sleep||{needH:8,plans:{}};S.sess=S.sess||[];S.slots=S.slots||{};S.timer=S.timer||null;S.sleep.plans=S.sleep.plans||{};S.wellPending=S.wellPending||[];S.foodDone=S.foodDone||{};S.foodDonePending=S.foodDonePending||[];S.measurePending=S.measurePending||[];if(S.targets===undefined)S.targets=null;S.targetsTs=S.targetsTs||0;
   if(!S._measMigr){S._measMigr=1;Object.keys(S.weights||{}).forEach(d=>{if(!S.measure[d]){S.measure[d]={weight_kg:+S.weights[d],by:"app",ts:Date.now()};if(!S.measurePending.includes(d))S.measurePending.push(d)}})}
   S.steps=S.steps||{};S.food=S.food||[];S.foodDel=S.foodDel||[];S.weights=S.weights||{};S.profile=S.profile||{};
   S.fast=Object.assign({on:true,start:"20:00",end:"12:00",push:false},S.fast||{});
@@ -2035,12 +2039,12 @@ function drawBackup(){
 }
 function exportCode(){try{return btoa(unescape(encodeURIComponent(JSON.stringify(
   {v:3,log:S.log,done:S.done,cardio:S.cardio,exNote:S.exNote,theme:S.theme,dayCardio:S.dayCardio,daySteps:S.daySteps,skipped:S.skipped,
-   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints,planSkip:S.planSkip,measure:S.measure,targets:S.targets,wellness:S.wellness,foodDone:S.foodDone,schedule:S.schedule,sleep:S.sleep,sess:S.sess}))))}catch(e){return""}}
+   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints,planSkip:S.planSkip,measure:S.measure,targets:S.targets,wellness:S.wellness,foodDone:S.foodDone,schedule:S.schedule,sleep:S.sleep,sess:S.sess,slots:S.slots}))))}catch(e){return""}}
 function importCode(str){try{const o=JSON.parse(decodeURIComponent(escape(atob(String(str).trim()))));
   if(typeof o!=="object"||!o)return false;
   S.log=o.log||{};S.done=o.done||{};S.cardio=o.cardio||[];S.exNote=o.exNote||{};
   S.dayCardio=o.dayCardio||{};S.daySteps=o.daySteps||{};S.skipped=o.skipped||{};
-  ["steps","food","weights","profile","fast","run","plan","complaints","planSkip","measure","targets","wellness","foodDone","schedule","sleep","sess"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
+  ["steps","food","weights","profile","fast","run","plan","complaints","planSkip","measure","targets","wellness","foodDone","schedule","sleep","sess","slots"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
   if(o.theme){S.theme=o.theme;document.documentElement.setAttribute("data-theme",o.theme)}
   save();S._backupAt=S._mtime;writeLS();return true}catch(e){return false}}
 
@@ -2394,6 +2398,7 @@ async function syncFood(){
     try{if(await syncWellness())mch=true}catch(e){}
     try{if(await syncSchedule())mch=true}catch(e){}
     try{if(await syncSleep())mch=true}catch(e){}
+    try{if(await syncSlots())mch=true}catch(e){}
     writeLS();setLinkStatus("ok");
     const after=JSON.stringify(S.food.map(f=>[f.id,f.kcal,f.name]));
     if((after!==before||mch)&&(view.name==="food"||view.name==="start")&&!document.querySelector(".sheet.show")&&!isTyping())render();
@@ -2838,6 +2843,7 @@ function todaySection(){
   const c=el("div","card todaycard");
   c.innerHTML=`<span class="rail"></span><div class="ord">VANDAAG · ${esc(DOW_NL[pl.dow||((now.getDay()+6)%7)].toUpperCase())}${pl.w>0?" · WEEK "+pl.w:""}${shiftChip(todayKey())}</div>
     <h2 class="tc-h"><span class="pico">${PLAN_ICON[pl.type]||""}</span>${esc(pl.title)}</h2>${pl.sub?`<div class="sub">${esc(pl.sub)}</div>`:""}`;
+  if(pl.type==="kracht"||pl.type==="run"||pl.type==="bike"){const tb=el("button","slotchip"+(slotOn(todayKey())?" set":""),slotOn(todayKey())?`${SV('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>')} ${slotTxt(todayKey())}${slotOn(todayKey()).by==="DOT"?" · DOT":""}`:`${SV('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>')} Tijd plannen`);tb.onclick=()=>openSlot(todayKey());c.appendChild(tb)}
   const acts=el("div","tc-acts");
   if(pl.type==="kracht"){
     const ap=prog(activeProgramId());
@@ -2938,7 +2944,7 @@ function renderPlan(a){
     const sk=S.planSkip[ds];
     const r=el("div","prow"+(ds===todayKey()?" today":"")+(done?" done":"")+(sk?" skipped":""));
     r.innerHTML=`<span class="pd">${esc(DOW_NL[i].slice(0,2))}<small>${d.getDate()}</small></span><span class="pi pico">${PLAN_ICON[pl.type]||""}</span>
-      <span class="pt"><b>${esc(pl.title)}</b>${shiftChip(ds)}<small>${sk?"Overgeslagen — "+esc(sk.reason):(stepsOn(ds)?stepsOn(ds).toLocaleString("nl-NL")+" / ":"")+stepsTarget(pl.w).toLocaleString("nl-NL")+" stappen"}</small></span><span class="pk">${done?"✓":sk?"–":""}</span>`;
+      <span class="pt"><b>${esc(pl.title)}</b>${shiftChip(ds)}${slotOn(ds)&&pl.type!=="rest"?`<em class="shchip slotc">${slotTxt(ds)}</em>`:""}<small>${sk?"Overgeslagen — "+esc(sk.reason):(stepsOn(ds)?stepsOn(ds).toLocaleString("nl-NL")+" / ":"")+stepsTarget(pl.w).toLocaleString("nl-NL")+" stappen"}</small></span><span class="pk">${done?"✓":sk?"–":""}</span>`;
     if(sk){r.onclick=()=>openPlanSkip(ds);wk.appendChild(r);continue;}
     if(pl.type==="run"||pl.type==="bike")r.onclick=()=>logPlanSession(pl);
     if(pl.type==="kracht")r.onclick=()=>{const ap=prog(activeProgramId());const fo=firstOpenDay(ap);go({name:"day",pid:ap.id,w:fo.w,d:fo.d})};
@@ -3081,6 +3087,27 @@ async function syncMeasureTargets(){
   return ch;
 }
 
+
+/* ---------- geplande trainingstijd (ook in de agenda via DOT) ---------- */
+function slotOn(ds){return (S.slots||{})[ds]||null}
+function slotTxt(ds){const x=slotOn(ds);if(!x)return "";const e=minToHm(hmToMin(x.start)+(x.minutes||60));return x.start+"–"+e}
+function openSlot(ds){
+  const cur=slotOn(ds)||{};const st={start:cur.start||"",min:cur.minutes||avgMinutes("kracht")||60};const pl=planForDate(pdate(ds));
+  openSheet((inr,redraw)=>{
+    inr.appendChild(el("div","eyebrow","Trainingstijd · "+esc(fmtDateNl(pdate(ds)))));
+    inr.appendChild(el("h2",null,"Hoe laat ga je "+esc(pl.title.toLowerCase().startsWith("fullbody")?"trainen":"sporten")+"?"));
+    const sh=shiftOn(ds);inr.appendChild(el("div","prose",(sh?"Dienst: <b>"+esc(SHIFT_LABEL[sh.type])+(sh.start?" "+sh.start+"–"+sh.end:"")+"</b>. ":"")+"DOT zet de tijd ook in je agenda's."));
+    const tw=el("div","waketime");const ip=el("input");ip.type="time";ip.value=st.start;ip.oninput=()=>st.start=ip.value;tw.appendChild(ip);inr.appendChild(tw);
+    const b2=el("div","block");b2.appendChild(el("span","eyebrow","Duur"+(avgMinutes("kracht")?" <small class=\"sc-hint\">gemeten gemiddelde "+avgMinutes("kracht")+" min</small>":"")));
+    const g=el("div","segs scale");[30,45,60,75,90].forEach(m=>{const b=el("button","seg"+(st.min===m?" on":""),m+"");b.onclick=()=>{st.min=m;redraw()};g.appendChild(b)});b2.appendChild(g);inr.appendChild(b2);
+    const sv=el("button","btn","Opslaan");sv.style.marginTop="12px";
+    sv.onclick=async()=>{if(!st.start){toast("Kies een tijd.");return}S.slots[ds]={start:st.start,minutes:st.min,by:"jij",ts:Date.now()};save();closeSheet();render();
+      if(linked())try{await api("/api/slots",{method:"POST",body:{date:ds,start:st.start,minutes:st.min}})}catch(e){}toast("Gepland om "+st.start+".")};
+    inr.appendChild(sv);
+    if(cur.start){const d=el("button","btn ghost","Tijd weghalen");d.style.marginTop="8px";d.onclick=async()=>{delete S.slots[ds];save();closeSheet();render();if(linked())try{await api("/api/slots",{method:"POST",body:{date:ds}})}catch(e){}};inr.appendChild(d)}
+  });
+}
+async function syncSlots(){const r=await api("/api/slots");const sig=JSON.stringify(S.slots);S.slots=r||{};return sig!==JSON.stringify(S.slots)}
 
 /* ---------- trainingstimer: start/stop, duur voor de planning ---------- */
 function fmtClock(ms){const t=Math.max(0,Math.floor(ms/1000)),h=Math.floor(t/3600),m=Math.floor(t%3600/60),x=t%60;return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0")}

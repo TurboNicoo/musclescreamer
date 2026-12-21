@@ -225,6 +225,12 @@ export async function cron(env, now = new Date()) {
 /* ---------------- MCP (ChatGPT-plugin) ---------------- */
 const TOOLS = [
   {
+    name: "plan_training_time", title: "Trainingstijd plannen",
+    description: "Zet per datum hoe laat en hoe lang hij traint (start HH:MM, duration_min; standaard zijn gemeten gemiddelde). Dit komt in de app en in een gedeelde gym-agenda die zijn vriendin en zijn ex zien (alleen titel + tijd, nooit iets anders). Plan rond diensten, slaap en de kinderen; clear=true haalt een tijd weg. De dag moet een training hebben (verplaats eerst met adjust_session als dat nodig is).",
+    inputSchema: { type: "object", properties: { sessions: { type: "array", items: { type: "object", properties: { date: { type: "string" }, start: { type: "string" }, duration_min: { type: "integer" }, title: { type: "string" }, clear: { type: "boolean" } }, required: ["date"] } } }, required: ["sessions"] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
     name: "set_wake_time", title: "Wektijd en bedtijd",
     description: "Zet de wektijd voor de ochtend na 'night_of' (standaard: vannacht). De app rekent de bedtijd uit (wektijd min slaapbehoefte) en stuurt 30 min vooraf en op bedtijd een melding. Ook: sleep_need_hours (standaard 8) en ask_time (wanneer de app 's avonds vraagt hoe laat hij op moet). Leid de wektijd af uit zijn dienst van morgen als je die kent.",
     inputSchema: { type: "object", properties: { wake: { type: "string", description: "HH:MM" }, night_of: { type: "string", description: "YYYY-MM-DD van de avond; weglaten = vandaag" }, sleep_need_hours: { type: "number" }, ask_time: { type: "string" } } },
@@ -526,6 +532,49 @@ function shiftsAround(sch, date, before, after) {
   for (let i = -before; i <= after; i++) { const d = new Date(date + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + i); const ds = d.toISOString().slice(0, 10); if (sch.shifts[ds]) out.push({ date: ds, ...sch.shifts[ds] }); }
   return out;
 }
+/* ---------- geplande trainingstijden + gedeelde gym-agenda (ICS) ---------- */
+async function slotsGet(env) { return getJSON(env, "slots", {}); }
+async function calToken(env, rotate) {
+  let t = await env.KV.get("caltoken");
+  if (!t || rotate) { const b = new Uint8Array(24); crypto.getRandomValues(b); t = btoa(String.fromCharCode(...b)).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" }[c])); await env.KV.put("caltoken", t); }
+  return t;
+}
+const KIND_ICON = { kracht: "🏋️ Gym", run: "🏃 Hardlopen", bike: "🚴 Fietsen" };
+function slotTitle(slot, up) {
+  if (slot.title) return slot.title;
+  if (up && up.type === "kracht") return "🏋️ Gym — " + up.title;
+  if (up && (up.type === "run" || up.type === "bike")) return KIND_ICON[up.type];
+  return "🏋️ Training";
+}
+async function buildIcs(env) {
+  const slots = await slotsGet(env);
+  const state = await appState(env);
+  const tz = (state && state.tz) || "Europe/Amsterdam";
+  const up = (state && state.upcoming) || [];
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const f = (ms) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const esc = (x) => String(x).replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, " ");
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Muscle Screamer//Gym//NL", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "X-WR-CALNAME:Gym (Muscle Screamer)", "X-PUBLISHED-TTL:PT30M", "REFRESH-INTERVAL;VALUE=DURATION:PT30M"];
+  const from = numDay(dayNum(localParts(tz).date) - 14);
+  for (const [ds, sl] of Object.entries(slots).sort()) {
+    if (ds < from || !sl.start) continue;
+    const st = zonedTs(tz, ds, sl.start), en = st + (sl.minutes || 60) * 60000;
+    lines.push("BEGIN:VEVENT", `UID:ms-${ds}@musclescreamer`, `DTSTAMP:${stamp}`, `DTSTART:${f(st)}`, `DTEND:${f(en)}`,
+      `SUMMARY:${esc(slotTitle(sl, up.find((x) => x.date === ds)))}`, "TRANSP:OPAQUE", "END:VEVENT");
+  }
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n") + "\r\n";
+}
+function cleanSlot(x) {
+  if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(x.start || "")) throw new Error("start als HH:MM (00:00–23:59)");
+  const o = { start: x.start.padStart(5, "0") };
+  const m = x.duration_min != null ? x.duration_min : x.minutes;
+  if (m != null) { const n = Math.round(Number(m)); if (!(n >= 10 && n <= 300)) throw new Error("duur 10–300 min"); o.minutes = n; }
+  if (x.title) o.title = String(x.title).slice(0, 60);
+  return o;
+}
+
 /* botsingen bij het verplaatsen van een training */
 function moveConflicts(state, sch, from, to) {
   const out = [];
@@ -614,6 +663,7 @@ async function daySummary(env, state, date) {
     recovery: well || "geen herstelcheck ingevuld",
     foodLogComplete: fdone,
     sleepPlanTonight: await (async () => { const sl = await sleepGet(env); const p = sl.plans[date]; if (!p) return "geen wektijd voor morgen ingevuld"; const b = bedtime(p, sl.needH, date); return { wake: p.wake, wakeDate: b.wakeDate, bedtime: b.bed, sleepNeedHours: p.needH || sl.needH, by: p.by }; })(),
+    plannedTrainingTime: (await slotsGet(env))[date] || null,
     workShift: sch.shifts[date] || "geen dienst ingevuld", shiftsAround: shiftsAround(sch, date, 1, 2), sleepWindow: (sch.sleepDays && sch.sleepDays[date]) || sch.sleep,
     eaten: { kcal: Math.round(t.kcal), protein_g: t.p, carbs_g: t.c, fat_g: t.f, meals: food.map((f) => ({ id: f.id, time: f.time, name: f.name, kcal: f.kcal, protein_g: f.p })) },
     remaining: tg ? { kcal: tg.kcal - Math.round(t.kcal), protein_g: r1(tg.protein_g - t.p), carbs_g: tg.carbs_g != null ? r1(tg.carbs_g - t.c) : undefined, fat_g: tg.fat_g != null ? r1(tg.fat_g - t.f) : undefined }
@@ -663,6 +713,7 @@ async function callTool(env, name, args) {
     const out = { days, upcoming: (state && state.upcoming) || [], running: state && state.run, activeProgram: state && state.activeProgram, fasting: state && state.fast,
       nutritionTargets: (await targetsGet(env)).targets, measurementTrend: measureTrend(await measureAll(env), now.date), complaints: state && state.complaints,
       workShiftsNext7d: shiftsAround(await scheduleGet(env), now.date, 0, 7),
+      plannedTrainingTimes: Object.fromEntries(Object.entries(await slotsGet(env)).filter(([d]) => d >= now.date)),
       nutrition7d: await nutritionAverages(env, now.date, 7), nutrition28d: await nutritionAverages(env, now.date, 28),
       recovery7d: Object.entries(await wellnessAll(env)).filter(([d]) => d > localParts(tz, new Date(Date.now() - 7 * 864e5)).date).sort().map(([d, v]) => ({ date: d, ...v })) };
     return { text: JSON.stringify(out), data: out };
@@ -746,6 +797,23 @@ async function callTool(env, name, args) {
     sch.ts = Date.now();
     await putJSON(env, "schedule", sch);
     return { text: `Rooster bijgewerkt (${n} dag${n === 1 ? "" : "en"}${args.sleep_window ? ", slaapvenster" : ""}). De app toont het bij de planning.`, data: sch };
+  }
+  if (name === "plan_training_time") {
+    const slots = await slotsGet(env);
+    const out = [];
+    for (const x of Array.isArray(args.sessions) ? args.sessions.slice(0, 40) : []) {
+      const ds = dateArg(x.date);
+      if (x.clear) { delete slots[ds]; out.push({ date: ds, cleared: true }); continue; }
+      const avg = state && state.training && state.training.averageMinutes;
+      const o = cleanSlot(x);
+      if (!o.minutes) o.minutes = (avg && avg.strength) || 60;
+      slots[ds] = { ...o, by: "DOT", ts: Date.now() };
+      out.push({ date: ds, ...slots[ds] });
+    }
+    if (!out.length) throw new Error("geen sessies opgegeven");
+    for (const d of Object.keys(slots)) if (d < numDay(dayNum(localParts(tz).date) - 30)) delete slots[d];
+    await putJSON(env, "slots", slots);
+    return { text: `${out.length} trainingstijd(en) gezet. Ze staan in de app en in de gedeelde gym-agenda (alleen titel en tijd).`, data: { sessions: out } };
   }
   if (name === "set_wake_time") {
     const sl = await sleepGet(env);
@@ -872,7 +940,7 @@ async function mcpMessage(env, msg) {
         protocolVersion: (params && params.protocolVersion) || "2025-06-18",
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. Herstel en pijn: log_recovery; bij pijn ≥4 of slecht herstel eerst belasting omlaag. Corrigeer maaltijden met update_meal in plaats van opnieuw te loggen. Krachtprogressie: get_exercise_history. Hij werkt wisseldiensten (KNMI): plan training, eetvenster en herinneringen rond zijn rooster (get_work_schedule / set_work_schedule); na een nachtdienst geen zware training. De app meet de duur van trainingen (start/stop; trainingSessions per dag en training.averageMinutes): gebruik dat om realistisch te plannen. Stand-by = hij kan opgeroepen worden voor een vroege, late of nachtdienst (bij ziekte van een collega): plan op stand-bydagen alleen iets korts en verschuifbaars; als de app 'wasStandby' toont is hij opgeroepen. Eén training verplaatsen of één oefening eenmalig vervangen: adjust_session, na zijn akkoord. Je kunt zijn agenda inzien: neem zijn diensten zelf over met set_work_schedule (alleen dienst + tijden), zet de wektijd met set_wake_time op basis van de dienst van morgen, en stel voor trainingen te verplaatsen naar dagen waarop het past (bv. niet na een nachtdienst, kracht op vrije of vroege dagen). De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
+        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. Herstel en pijn: log_recovery; bij pijn ≥4 of slecht herstel eerst belasting omlaag. Corrigeer maaltijden met update_meal in plaats van opnieuw te loggen. Krachtprogressie: get_exercise_history. Hij werkt wisseldiensten (KNMI): plan training, eetvenster en herinneringen rond zijn rooster (get_work_schedule / set_work_schedule); na een nachtdienst geen zware training. De app meet de duur van trainingen (start/stop; trainingSessions per dag en training.averageMinutes): gebruik dat om realistisch te plannen. Als je trainingen plant: zet de tijd met plan_training_time én zet zelf een afspraak in zijn agenda, zowel in de agenda die Jennifer leest als in de agenda die zijn ex Queila ziet (Gezamelijk). Alleen titel (bv. 'Gym — Fullbody A') en tijd: geen beschrijving, locatie of deelnemers. Harde regel: nooit iets van of over Jennifer in de agenda die Queila ziet. Verplaats of verwijder je een training, werk dan beide afspraken bij. Stand-by = hij kan opgeroepen worden voor een vroege, late of nachtdienst (bij ziekte van een collega): plan op stand-bydagen alleen iets korts en verschuifbaars; als de app 'wasStandby' toont is hij opgeroepen. Eén training verplaatsen of één oefening eenmalig vervangen: adjust_session, na zijn akkoord. Je kunt zijn agenda inzien: neem zijn diensten zelf over met set_work_schedule (alleen dienst + tijden), zet de wektijd met set_wake_time op basis van de dienst van morgen, en stel voor trainingen te verplaatsen naar dagen waarop het past (bv. niet na een nachtdienst, kracht op vrije of vroege dagen). De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
       });
     }
     if (isNote) return null;
@@ -981,6 +1049,18 @@ async function handleApi(req, env, url) {
     await putJSON(env, "wellness", all);
     return json({ ok: true, entry: all[b.date] || null });
   }
+  if (p === "/api/slots" && req.method === "GET") return json(await slotsGet(env));
+  if (p === "/api/slots" && req.method === "POST") {
+    const b = await req.json();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b && b.date || "")) return json({ error: "datum ongeldig" }, 400);
+    const slots = await slotsGet(env);
+    if (!b.start) delete slots[b.date];
+    else { try { slots[b.date] = { ...cleanSlot(b), by: "jij", ts: Date.now() }; } catch (x) { return json({ error: String(x.message || x) }, 400); } }
+    await putJSON(env, "slots", slots);
+    return json(slots);
+  }
+  if (p === "/api/caltoken" && req.method === "GET") return json({ token: await calToken(env) });
+  if (p === "/api/caltoken" && req.method === "POST") return json({ token: await calToken(env, true) });
   if (p === "/api/sleep" && req.method === "GET") return json(await sleepGet(env));
   if (p === "/api/sleep" && req.method === "POST") {
     const b = await req.json();
@@ -1066,6 +1146,11 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: ch });
     if (url.pathname === "/" ) return new Response("Muscle Screamer API", { headers: { "Content-Type": "text/plain" } });
     if (url.pathname === "/api/vapid") return json({ key: env.VAPID_PUBLIC }, 200, ch);
+    if (url.pathname.startsWith("/cal/") && url.pathname.endsWith(".ics")) {
+      const t = await env.KV.get("caltoken");
+      if (!t || !safeEqual(url.pathname.slice(5, -4), t)) return new Response("Not found", { status: 404 });
+      return new Response(await buildIcs(env), { headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "max-age=600" } });
+    }
     if (url.pathname.startsWith("/mcp/")) {
       if (!safeEqual(url.pathname.slice(5).replace(/\/$/, ""), env.TOKEN)) return new Response("Not found", { status: 404 });
       return handleMcp(req, env);

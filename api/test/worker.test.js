@@ -287,3 +287,32 @@ test("verplaatsen: botsingen vooraf (dry_run) en stand-by-oproep", async () => {
   await call(env, "/api/schedule", { method: "POST", body: { shifts: { "2026-12-26": { type: "laat", start: "15:00", end: "23:00", wasStandby: true } } } });
   assert.equal((await tool("get_work_schedule", {})).structuredContent.shifts.find((x) => x.date === "2026-12-26").wasStandby, true);
 });
+
+test("gedeelde gym-agenda: alleen titel + tijd, eigen sleutel", async () => {
+  const env = makeEnv();
+  const tool = async (name, args) => (await mcp(env, "tools/call", { name, arguments: args })).result;
+  const today = localParts("Europe/Amsterdam").date;
+  const d1 = new Date(today + "T12:00:00Z"); d1.setUTCDate(d1.getUTCDate() + 2); const ds = d1.toISOString().slice(0, 10);
+  await call(env, "/api/state", { method: "POST", body: { tz: "Europe/Amsterdam", days: [], upcoming: [{ date: ds, type: "kracht", title: "Fullbody B" }], training: { averageMinutes: { strength: 55 } } } });
+  assert.equal((await tool("plan_training_time", { sessions: [{ date: ds, start: "25:00" }] })).isError, true);
+  const r = (await tool("plan_training_time", { sessions: [{ date: ds, start: "9:30" }] })).structuredContent;
+  assert.equal(r.sessions[0].minutes, 55);
+  // zonder sleutel geen agenda; de MCP-sleutel werkt ook niet
+  assert.equal((await call(env, "/cal/x.ics", { auth: false })).status, 404);
+  assert.equal((await call(env, "/cal/" + env.TOKEN + ".ics", { auth: false })).status, 404);
+  const { token } = await call(env, "/api/caltoken").then((x) => x.json());
+  assert.notEqual(token, env.TOKEN);
+  const ics = await call(env, `/cal/${token}.ics`, { auth: false }).then((x) => x.text());
+  assert.match(ics, /SUMMARY:🏋️ Gym — Fullbody B/);
+  assert.match(ics, /\r\nEND:VCALENDAR\r\n$/);
+  assert.ok(!/DESCRIPTION|ATTENDEE|LOCATION/.test(ics));
+  // eigen tijd vanuit de app, en wissen
+  await call(env, "/api/slots", { method: "POST", body: { date: ds, start: "18:00", minutes: 45 } });
+  assert.match(await call(env, `/cal/${token}.ics`, { auth: false }).then((x) => x.text()), /DTSTART:\d{8}T170000Z/);
+  await call(env, "/api/slots", { method: "POST", body: { date: ds } });
+  assert.ok(!/VEVENT/.test(await call(env, `/cal/${token}.ics`, { auth: false }).then((x) => x.text())));
+  // sleutel vernieuwen maakt de oude link ongeldig
+  const n = await call(env, "/api/caltoken", { method: "POST" }).then((x) => x.json());
+  assert.equal((await call(env, `/cal/${token}.ics`, { auth: false })).status, 404);
+  assert.equal((await call(env, `/cal/${n.token}.ics`, { auth: false })).status, 200);
+});
