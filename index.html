@@ -16,6 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <style>
   :root{
     --ground:#F3F1ED; --surface:#FFFFFF; --surface-2:#ECE8E2; --hairline:#DEDAD2;
@@ -567,6 +568,63 @@
   @keyframes coinspin{0%{transform:rotateY(0) rotateX(8deg)}55%{transform:rotateY(360deg) rotateX(8deg)}100%{transform:rotateY(360deg) rotateX(8deg)}}
   @keyframes coinsheen{0%,45%{background-position:120% 0;opacity:0}55%{opacity:1}75%,100%{background-position:-60% 0;opacity:0}}
   @media (prefers-reduced-motion:reduce){.sm-coin,.sm-sheen{animation:none}}
+  .smark3d.gl{position:relative;width:132px;height:132px;margin:-14px 0 -10px;perspective:none}
+  .smark3d.gl .sm-coin{display:none}
+  .smark3d.gl::before{content:"";position:absolute;inset:14%;border-radius:50%;background:radial-gradient(circle,rgba(180,138,224,.35),transparent 70%);filter:blur(8px)}
+  .splash .sm-gl{position:relative;width:132px!important;height:132px!important;display:block}
+
+  /* ---------- opgeruimd startscherm (tegels, weekstrook, agenda) ---------- */
+  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .tile{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:104px;padding:12px 13px 12px;border-radius:18px;text-align:left;
+    border:1px solid var(--hairline);background:var(--surface);background-image:var(--sheen);color:var(--ink);font:inherit;cursor:pointer;
+    box-shadow:inset 0 1px 0 var(--hl),var(--depth);overflow:hidden;--tc:var(--amber)}
+  .tile:active{transform:translateY(1px) scale(.99)}
+  .t-ic{position:absolute;top:11px;right:11px;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;color:var(--tc);background:color-mix(in srgb,var(--tc) 14%,transparent)}
+  .t-ic svg{width:17px;height:17px}
+  .t-l{font-family:"IBM Plex Mono";font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+  .t-v{font-family:"Archivo";font-weight:700;font-size:27px;letter-spacing:-.02em;line-height:1.05;margin-top:auto;color:var(--tc);font-variant-numeric:tabular-nums}
+  .t-v small{font-size:14px;color:var(--faint);font-weight:600}
+  .t-s{font-size:12px;color:var(--muted);line-height:1.25}
+  .t-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--surface-2)}.t-bar i{display:block;height:100%;background:var(--tc)}
+  .t-fast.fasting{--tc:var(--amber)}.t-fast.eating{--tc:var(--good)}
+  .t-fast .t-ic{background:none;width:36px;height:36px;top:9px;right:9px}.t-ring{width:36px;height:36px}
+  .t-fast .t-v{font-size:24px}
+  .t-ring .fr-bg{stroke-width:4}.t-ring .fr-fg{stroke-width:4;transform:rotate(-90deg)}
+  .t-sleep{--tc:#B9BCFF;color:#ECEAF6;border-color:color-mix(in srgb,#8C9BFF 25%,transparent);background:radial-gradient(120% 130% at 90% -10%,#3A3F86,#1C1D3A 55%,#121225)}
+  .t-sleep .t-l{color:#9EA2D6}.t-sleep .t-s{color:#B9BCE0}.t-sleep.soon{animation:slpulse 3s ease-in-out infinite}
+  .t-well{--tc:var(--teal)}.t-well.ok{--tc:var(--good)}.t-well.warn{--tc:var(--warn)}
+  .t-steps{--tc:var(--teal)}
+  .weekstrip{padding:12px 12px 10px;border-radius:18px;background:var(--surface);background-image:var(--sheen);border:1px solid var(--hairline);box-shadow:inset 0 1px 0 var(--hl),var(--depth)}
+  .ws-h{display:flex;justify-content:space-between;align-items:center;margin:0 2px 8px}
+  .ws-link{background:none;border:0;font:inherit;font-size:13px;font-weight:600;color:var(--amber);cursor:pointer}
+  .ws-row{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+  .ws-d{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 0 0;border-radius:12px;border:1px solid transparent;background:var(--surface-2);
+    color:var(--ink);font:inherit;cursor:pointer;overflow:hidden;min-height:92px}
+  .ws-d.now{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,var(--surface-2))}
+  .ws-dow{font-family:"IBM Plex Mono";font-size:10px;text-transform:uppercase;color:var(--faint)}
+  .ws-n{font-family:"Archivo";font-weight:700;font-size:16px}
+  .ws-ic{height:18px;color:var(--teal)}.ws-ic svg{width:17px;height:17px}
+  .ws-d.done .ws-ic{color:var(--good)}.ws-d.rest .ws-n{color:var(--muted)}.ws-d.skip{opacity:.5}
+  .ws-t{font-family:"IBM Plex Mono";font-size:9.5px;color:var(--muted);height:12px}
+  .ws-sh{margin-top:auto;width:100%;height:16px;font-size:9.5px;font-weight:700;line-height:16px;text-align:center;color:transparent}
+  .ws-sh[class*="sh-"]{background:color-mix(in srgb,var(--sc) 30%,transparent);color:color-mix(in srgb,var(--sc) 85%,var(--ink))}
+  .complrow{margin-top:2px}
+  .dayinfo{list-style:none;margin:12px 0;border-radius:14px;overflow:hidden;border:1px solid var(--hairline)}
+  .dayinfo li{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;font-size:13.5px;border-top:1px solid var(--hairline)}.dayinfo li:first-child{border-top:0}
+  .dayinfo span{color:var(--muted)}
+  .dayacts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dayacts .btn{margin:0}
+  .agtop{display:flex;gap:8px;margin-bottom:10px}.agtop .btn{margin:0}
+  .aglegend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11.5px;color:var(--muted);margin:4px 0 8px}
+  .aglegend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:var(--sc)}
+  .aglist{display:flex;flex-direction:column;border-radius:16px;overflow:hidden;border:1px solid var(--hairline);background:var(--surface);box-shadow:var(--depth)}
+  .agrow{display:grid;grid-template-columns:40px 5px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border:0;border-top:1px solid var(--hairline);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+  .agrow:first-child{border-top:0}
+  .agrow.now{background:color-mix(in srgb,var(--amber) 9%,transparent)}.agrow.past{opacity:.55}
+  .ag-d{text-align:center}.ag-d small{display:block;font-family:"IBM Plex Mono";font-size:10px;text-transform:uppercase;color:var(--faint)}.ag-d b{font-family:"Archivo";font-size:18px}
+  .ag-sh{align-self:stretch;border-radius:3px;background:var(--surface-2)}.ag-sh[class*="sh-"]{background:var(--sc)}
+  .ag-m b{display:block;font-size:14px}.ag-m small{display:block;font-size:12px;color:var(--muted)}
+  .agrow.rest .ag-m b{color:var(--muted);font-weight:500}
+  .ag-r{font-family:"IBM Plex Mono";font-size:12.5px;color:var(--good)}.ag-r em{font-style:normal;color:var(--teal);padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--teal) 14%,transparent)}
 </style>
 </head>
 <body>
@@ -848,7 +906,7 @@ function activeProgramId(){
 /* ---------- router ---------- */
 function render(){renderBar();try{timerPill()}catch(e){}const a=$("#app");a.innerHTML="";
   try{
-    ({start:renderStart,prog:renderProg,day:renderDay,cardio:renderCardio,report:renderReport,abs:renderAbs,plan:renderPlan,food:renderFood}[view.name]||renderStart)(a);
+    ({start:renderStart,prog:renderProg,day:renderDay,cardio:renderCardio,report:renderReport,abs:renderAbs,plan:renderPlan,food:renderFood,agenda:renderAgenda}[view.name]||renderStart)(a);
   }catch(e){
     view={name:"start"};S.view=view;writeLS();
     a.innerHTML="";renderBar();renderStart(a);
@@ -888,6 +946,7 @@ function renderBar(){
   if(view.name==="report"){ctx="Weekrapport";sub="Progressie-overzicht";back=()=>go({name:"start"})}
   if(view.name==="abs"){ctx="Buikspieren-kwartier";sub="Dagelijks — circa 15 minuten";back=()=>go({name:"start"})}
   if(view.name==="plan"){ctx="Opbouwplan";sub="Kracht · hardlopen · fietsen · stappen";back=()=>go({name:"start"})}
+  if(view.name==="agenda"){ctx="Agenda";sub="Trainingen · diensten · slaap";back=()=>go({name:"start"})}
   if(view.name==="food"){ctx="Eten & vasten";sub=S.fast.on?"16:8 · "+S.fast.start+" → "+S.fast.end:"Voeding en verbruik";back=()=>go({name:"start"})}
   const inr=el("div","bar-in");
   if(back){const b=el("button","back",ic.back);b.setAttribute("aria-label","Terug");b.onclick=back;inr.appendChild(b)}
@@ -2372,7 +2431,7 @@ async function pushState(){
   if(!linked())return;
   try{
     const days=[];for(let i=13;i>=0;i--)days.push(daySummary(dstr(addDays(new Date(),-i))));
-    const upcoming=Array.from({length:28},(_,i)=>i).map(i=>{const d=addDays(new Date(),i),p=planForDate(d);return {date:dstr(d),type:p.type,title:p.title}});
+    const upcoming=Array.from({length:28},(_,i)=>i).map(i=>{const d=addDays(new Date(),i),p=planForDate(d);return Object.assign({date:dstr(d),type:p.type,title:p.title},p.moved?{moved:p.moved.to}:{},p.movedFrom?{movedFrom:p.movedFrom.from}:{},slotOn(dstr(d))?{time:slotTxt(dstr(d))}:{})});
     await api("/api/state",{method:"POST",body:{v:1,updated:Date.now(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone,
       fast:{on:!!S.fast.on,start:S.fast.start,end:S.fast.end},goal:(S.profile||{}).goal||"af",
       run:{level:S.run.level||0,levelText:runLevelInfo(S.run.level||0).title,kneeWarnings21d:kneeWarnings()},
@@ -2832,13 +2891,9 @@ applyAdjustments(false);
 /* ---------- vandaag (startscherm) ---------- */
 function todaySection(){
   const box=el("div","today");
-  if(S.fast.on){const fc=fastCard(false);fc.onclick=()=>go({name:"food"});fc.style.cursor="pointer";box.appendChild(fc)}
   const kr=pendingKneeRun();if(kr)box.appendChild(kneeBox(kr,"Kniecheck"));
-  box.appendChild(complaintsBanner());
   {const sb=standbyCard(todayKey());if(sb)box.appendChild(sb);}
   {const sd=(S.schedule.sleepDays||{})[todayKey()];if(sd)box.appendChild(el("div","daysleep",`<span class="sl-moon"></span><span><b>Slapen overdag ${esc(sd.from)}–${esc(sd.to)}</b><small>Na je nachtdienst: verduisteren, telefoon stil. Training pas daarna, licht.</small></span>`));}
-  {const sc=sleepCard();if(sc)box.appendChild(sc);}
-  box.appendChild(wellnessCard());
   const now=new Date(),pl=planForDate(now);
   const c=el("div","card todaycard");
   c.innerHTML=`<span class="rail"></span><div class="ord">VANDAAG · ${esc(DOW_NL[pl.dow||((now.getDay()+6)%7)].toUpperCase())}${pl.w>0?" · WEEK "+pl.w:""}${shiftChip(todayKey())}</div>
@@ -2866,8 +2921,119 @@ function todaySection(){
     c.appendChild(lr);}
   if(pl.moved){const u=el("button","linkbtn","Verplaatsing terugdraaien");u.onclick=()=>undoAdjustment(pl.moved.id);c.appendChild(u);}
   box.appendChild(c);
-  box.appendChild(stepsField(todayKey(),()=>render()));
+  const g=el("div","tiles");
+  if(S.fast.on)g.appendChild(fastTile());
+  g.appendChild(sleepTile());g.appendChild(wellTile());g.appendChild(stepsTile());
+  box.appendChild(g);
+  box.appendChild(weekStrip());
+  {const cb=complaintsBanner();cb.classList.add("complrow");box.appendChild(cb);}
   return box;
+}
+
+/* ---------- tegels op het startscherm ---------- */
+const TILE_IC={
+  fast:SV('<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>'),
+  sleep:SV('<path d="M20 13.5A8 8 0 1110.5 4a6.2 6.2 0 009.5 9.5z"/>'),
+  well:SV('<path d="M3 12h4l3-7 4 14 3-7h4"/>'),
+  steps:SV('<path d="M8 14c-1.7 0-3-1.8-3-4.5S6 4 8 4s2.5 2.8 2.5 5.5S9.7 14 8 14zM16 20c-1.7 0-2.5-1.8-2.5-4.5S14.3 10 16 10s3 2.8 3 5.5-1.3 4.5-3 4.5zM6.5 17h3M14.5 7h3"/>'),
+};
+function tile(cls,ic,label,value,sub,onclick,extra){
+  const t=el("button","tile "+cls,`<span class="t-ic">${ic}</span><span class="t-l">${esc(label)}</span><b class="t-v">${value}</b><small class="t-s">${sub}</small>${extra||""}`);
+  t.onclick=onclick;return t}
+function fastTile(){
+  const st=fastState(),R=15,C=2*Math.PI*R;
+  const ring=`<svg class="t-ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="${R}" class="fr-bg"/><circle cx="18" cy="18" r="${R}" class="fr-fg" stroke="currentColor" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-st.progress)).toFixed(1)}" data-fast="ring" data-c="${C.toFixed(1)}" style="transform-origin:18px 18px"/></svg>`;
+  return tile("t-fast "+(st.fasting?"fasting":"eating"),ring,st.fasting?"Vasten":"Eetvenster",`<span data-fast="clock">${fmtDur(st.remain)}</span>`,st.fasting?"eten om "+hhmm(st.next):"sluit om "+hhmm(st.next),()=>go({name:"food"}));
+}
+function sleepTile(){
+  const ds=eveningKey(),bf=bedFor(ds);
+  if(!bf)return tile("t-sleep",TILE_IC.sleep,"Nachtrust","—","Wektijd invullen",()=>openSleep(ds));
+  const left=Math.round((bf.bed-new Date())/60000);
+  const sub=left>0?(left>=60?"over "+Math.floor(left/60)+"u "+String(left%60).padStart(2,"0")+"m":"over "+left+" min"):"tijd om te slapen";
+  return tile("t-sleep"+(left<=30?" soon":""),TILE_IC.sleep,"Bedtijd",bf.bedHm,"wekker "+esc(sleepPlan(ds).wake)+" · "+sub,()=>openSleep(ds));
+}
+function wellTile(){
+  const ds=todayKey(),w=wellOn(ds),mp=maxPain(w);
+  const trained=strengthOnDate(ds).length>0||cardioOnDate(ds).length>0;
+  const needAfter=w&&trained&&!(w.painBy&&w.painBy["na training"]);
+  if(!w)return tile("t-well",TILE_IC.well,"Herstel","Check","slaap · energie · pijn",()=>openWellness(ds));
+  const val=w.energy?w.energy+"<small>/5</small>":"✓";
+  const sub=needAfter?"+ pijn na training":[w.sleep_hours!=null?fmt(w.sleep_hours)+" u slaap":"",mp?"pijn "+mp+"/10":"geen pijn"].filter(Boolean).join(" · ");
+  return tile("t-well"+(mp>=4?" warn":" ok"),TILE_IC.well,"Herstel",val,esc(sub),()=>openWellness(needAfter?"after":ds));
+}
+function stepsTile(){
+  const ds=todayKey(),tgt=stepsTarget(planWeek(new Date())),cur=stepsOn(ds)||0,pct=Math.min(100,Math.round(cur/tgt*100));
+  return tile("t-steps",TILE_IC.steps,"Stappen",cur?cur.toLocaleString("nl-NL"):"—","doel "+tgt.toLocaleString("nl-NL"),()=>openSheet(inr=>{inr.appendChild(el("h2",null,"Stappen vandaag"));inr.appendChild(stepsField(ds,()=>{closeSheet();render()}))}),
+    `<span class="t-bar"><i style="width:${pct}%"></i></span>`);
+}
+
+/* ---------- weekstrook + agenda ---------- */
+const SHIFT_SHORT={vroeg:"V",dag:"D",laat:"L",nacht:"N",standby:"S",vrij:"vrij"};
+function dayCell(d,big){
+  const ds=dstr(d),pl=planForDate(d),sh=shiftOn(ds),sl=slotOn(ds),sk=S.planSkip[ds];
+  const done=(pl.type==="kracht"&&strengthOnDate(ds).some(x=>x.program!=="Buikspieren-kwartier"))||((pl.type==="run"||pl.type==="bike")&&cardioOnDate(ds).length>0);
+  return {ds,pl,sh,sl,sk,done};
+}
+function weekStrip(){
+  const w=el("div","weekstrip");
+  const hd=el("div","ws-h",`<span class="eyebrow">Komende 7 dagen</span>`);const ab=el("button","ws-link","Agenda ›");ab.onclick=()=>go({name:"agenda"});hd.appendChild(ab);w.appendChild(hd);
+  const row=el("div","ws-row");
+  for(let i=0;i<7;i++){const d=addDays(new Date(),i),x=dayCell(d);
+    const c=el("button","ws-d"+(i===0?" now":"")+(x.done?" done":"")+(x.sk?" skip":"")+(x.pl.type==="rest"||x.pl.type==="pre"?" rest":""));
+    c.innerHTML=`<span class="ws-dow">${esc(DOW_NL[(d.getDay()+6)%7].slice(0,2))}</span><span class="ws-n">${d.getDate()}</span>
+      <span class="ws-ic">${x.done?SV('<path d="M5 12l5 5L20 7"/>'):(x.pl.type==="rest"||x.pl.type==="pre"?"":PLAN_ICON[x.pl.type]||"")}</span>
+      <span class="ws-t">${x.sl&&x.pl.type!=="rest"?x.sl.start:""}</span>
+      <span class="ws-sh ${x.sh?"sh-"+x.sh.type:""}">${x.sh?esc(SHIFT_SHORT[x.sh.type]||""):""}</span>`;
+    c.onclick=()=>openDaySheet(x.ds);row.appendChild(c)}
+  w.appendChild(row);return w;
+}
+function openDaySheet(ds){
+  const d=pdate(ds),x=dayCell(d);
+  openSheet(inr=>{
+    inr.appendChild(el("div","eyebrow",esc(fmtDateNl(d))));
+    inr.appendChild(el("h2",null,`<span class="pico">${PLAN_ICON[x.pl.type]||""}</span> ${esc(x.pl.title)}`));
+    const info=[];
+    if(x.sh)info.push(`<li><span>Dienst</span><b>${esc(SHIFT_LABEL[x.sh.type])}${x.sh.start?" "+x.sh.start+"–"+x.sh.end:""}${x.sh.unconfirmed?" (onbevestigd)":""}</b></li>`);
+    if(x.sl&&x.pl.type!=="rest")info.push(`<li><span>Trainingstijd</span><b>${slotTxt(ds)}</b></li>`);
+    {const sd=(S.schedule.sleepDays||{})[ds];if(sd)info.push(`<li><span>Slapen overdag</span><b>${sd.from}–${sd.to}</b></li>`)}
+    {const bf=bedFor(ds);if(bf)info.push(`<li><span>Bedtijd</span><b>${bf.bedHm} · wekker ${sleepPlan(ds).wake}</b></li>`)}
+    if(x.sk)info.push(`<li><span>Overgeslagen</span><b>${esc(x.sk.reason)}</b></li>`);
+    if(x.done)info.push(`<li><span>Status</span><b>✓ gedaan</b></li>`);
+    if(info.length)inr.appendChild(el("ul","dayinfo",info.join("")));
+    const acts=el("div","dayacts");
+    const add=(t,fn,ghost)=>{const b=el("button","btn small"+(ghost?" ghost":""),t);b.onclick=()=>{closeSheet();setTimeout(fn,250)};acts.appendChild(b)};
+    if(x.pl.type!=="rest"&&x.pl.type!=="pre"&&!x.sk){
+      add(x.sl?"Tijd wijzigen":"Tijd plannen",()=>openSlot(ds));
+      if(!x.pl.movedFrom)add("Verplaatsen",()=>openMoveSession(ds),true);
+      if(!x.done)add("Overslaan",()=>openPlanSkip(ds),true);
+    }
+    if(x.pl.moved)add("Verplaatsing terugdraaien",()=>undoAdjustment(x.pl.moved.id),true);
+    add("Dienst aanpassen",openSchedule,true);
+    inr.appendChild(acts);
+  });
+}
+function renderAgenda(a){
+  const top=el("div","agtop");
+  const rb=el("button","btn ghost small","Rooster bewerken");rb.onclick=openSchedule;top.appendChild(rb);
+  const sb=el("button","btn ghost small","Bedtijd");sb.onclick=()=>openSleep(eveningKey());top.appendChild(sb);
+  a.appendChild(top);
+  const lg=el("div","aglegend",["vroeg","dag","laat","nacht","standby","vrij"].map(t=>`<span><i class="sh-${t}"></i>${SHIFT_LABEL[t]}</span>`).join(""));a.appendChild(lg);
+  const start=mondayOf(new Date());
+  for(let wk=0;wk<4;wk++){
+    const ws=addDays(start,wk*7);
+    a.appendChild(el("div","sectlabel",`<h3>${wk===0?"Deze week":wk===1?"Volgende week":"Week van "+ws.getDate()+" "+ws.toLocaleDateString("nl-NL",{month:"short"})}</h3><span class="eyebrow">week ${planWeek(ws)>0?planWeek(ws):"–"}</span>`));
+    const l=el("div","aglist");
+    for(let i=0;i<7;i++){const d=addDays(ws,i),x=dayCell(d),past=x.ds<todayKey();
+      const r=el("button","agrow"+(x.ds===todayKey()?" now":"")+(past?" past":"")+(x.done?" done":"")+(x.pl.type==="rest"||x.pl.type==="pre"?" rest":""));
+      const sd=(S.schedule.sleepDays||{})[x.ds];
+      r.innerHTML=`<span class="ag-d"><small>${esc(DOW_NL[i].slice(0,2))}</small><b>${d.getDate()}</b></span>
+        <span class="ag-sh ${x.sh?"sh-"+x.sh.type:""}"></span>
+        <span class="ag-m"><b>${x.pl.type==="rest"||x.pl.type==="pre"?esc(x.pl.moved?x.pl.title:"Rust"):esc(x.pl.title)}</b>
+          <small>${[x.sh?SHIFT_LABEL[x.sh.type]+(x.sh.start?" "+x.sh.start+"–"+x.sh.end:"")+(x.sh.unconfirmed?" ?":""):"",sd?"slapen "+sd.from+"–"+sd.to:"",x.sk?"overgeslagen":""].filter(Boolean).map(esc).join(" · ")||"&nbsp;"}</small></span>
+        <span class="ag-r">${x.done?"✓":x.sl&&x.pl.type!=="rest"?`<em>${x.sl.start}</em>`:""}</span>`;
+      r.onclick=()=>openDaySheet(x.ds);l.appendChild(r)}
+    a.appendChild(l);
+  }
 }
 
 /* ---------- training verplaatsen ---------- */
@@ -3440,5 +3606,6 @@ if("serviceWorker" in navigator){
   });
 }
 </script>
+<script type="module" src="splash3d.js"></script>
 </body>
 </html>

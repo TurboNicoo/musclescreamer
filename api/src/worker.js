@@ -575,10 +575,24 @@ function cleanSlot(x) {
   return o;
 }
 
+/* verplaatsingen die de app nog niet verwerkt heeft, alvast tonen */
+function upcomingWithMoves(state, adj) {
+  const up = ((state && state.upcoming) || []).map((x) => ({ ...x }));
+  for (const a of adj.filter((x) => x.type === "move")) {
+    const f = up.find((x) => x.date === a.from);
+    if (!f || f.moved || f.movedFrom || f.type === "rest" || f.type === "pre") continue;
+    const t = up.find((x) => x.date === a.to);
+    const moved = { ...f, date: a.to, movedFrom: a.from, pendingInApp: true };
+    if (t) Object.assign(t, moved); else up.push(moved);
+    Object.assign(f, { type: "rest", title: "Verplaatst naar " + a.to, moved: a.to, pendingInApp: true });
+  }
+  return up.sort((x, y) => (x.date < y.date ? -1 : 1));
+}
+
 /* botsingen bij het verplaatsen van een training */
-function moveConflicts(state, sch, from, to) {
+function moveConflicts(state, sch, from, to, adj) {
   const out = [];
-  const up = (state && state.upcoming) || [];
+  const up = upcomingWithMoves(state, (adj || []).filter((a) => a.from !== from));
   const plan = (ds) => up.find((x) => x.date === ds);
   const add = (ds, n) => numDay(dayNum(ds) + n);
   const shift = (ds) => sch.shifts[ds];
@@ -720,7 +734,7 @@ async function callTool(env, name, args) {
   }
   if (name === "get_training_plan") {
     const t = (state && state.training) || null;
-    const out = { training: t || "nog geen schema ontvangen — open de app één keer", upcoming: (state && state.upcoming) || [], running: state && state.run, adjustments: await adjList(env) };
+    const out = { training: t || "nog geen schema ontvangen — open de app één keer", upcoming: upcomingWithMoves(state, await adjList(env)), running: state && state.run, adjustments: await adjList(env) };
     return { text: JSON.stringify(out), data: out };
   }
   if (name === "adjust_exercise") {
@@ -842,7 +856,7 @@ async function callTool(env, name, args) {
     if (act === "move") {
       const from = dateArg(args.from_date), to = dateArg(args.to_date);
       if (from === to) throw new Error("from_date en to_date zijn gelijk");
-      const conflicts = moveConflicts(state, await scheduleGet(env), from, to);
+      const conflicts = moveConflicts(state, await scheduleGet(env), from, to, await adjList(env));
       if (args.dry_run) return { text: conflicts.length ? "Voorstel botst met: " + conflicts.join("; ") + "." : "Geen botsingen gevonden.", data: { from, to, conflicts, saved: false } };
       const a = await addAdj(env, { id: crypto.randomUUID().slice(0, 8), type: "move", from, to, reason: String(args.reason || "").slice(0, 300), at: Date.now(), by: "DOT" });
       return { text: `Training van ${from} verplaatst naar ${to} (${a.id}).${conflicts.length ? " Let op: " + conflicts.join("; ") + "." : ""} Terugdraaien kan met undo_adjustment.`, data: { ...a, conflicts } };

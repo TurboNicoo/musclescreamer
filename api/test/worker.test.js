@@ -316,3 +316,20 @@ test("gedeelde gym-agenda: alleen titel + tijd, eigen sleutel", async () => {
   assert.equal((await call(env, `/cal/${token}.ics`, { auth: false })).status, 404);
   assert.equal((await call(env, `/cal/${n.token}.ics`, { auth: false })).status, 200);
 });
+
+test("verplaatsing is meteen zichtbaar in het schema, ook vóór de app synct", async () => {
+  const env = makeEnv();
+  const tool = async (name, args) => (await mcp(env, "tools/call", { name, arguments: args })).result;
+  await call(env, "/api/state", { method: "POST", body: { days: [], upcoming: [
+    { date: "2026-12-27", type: "rest", title: "Rustdag" }, { date: "2026-12-28", type: "kracht", title: "Fullbody A" } ] } });
+  await tool("adjust_session", { action: "move", from_date: "2026-12-28", to_date: "2026-12-27", reason: "dienst" });
+  const up = (await tool("get_training_plan", {})).structuredContent.upcoming;
+  assert.equal(up.find((x) => x.date === "2026-12-27").title, "Fullbody A");
+  assert.equal(up.find((x) => x.date === "2026-12-28").type, "rest");
+  // zodra de app het verwerkt heeft, niet dubbel toepassen
+  await call(env, "/api/state", { method: "POST", body: { days: [], upcoming: [
+    { date: "2026-12-27", type: "kracht", title: "Fullbody A", movedFrom: "2026-12-28" }, { date: "2026-12-28", type: "rest", title: "Fullbody A → zondag", moved: "2026-12-27" } ] } });
+  const up2 = (await tool("get_training_plan", {})).structuredContent.upcoming;
+  assert.equal(up2.find((x) => x.date === "2026-12-27").title, "Fullbody A");
+  assert.ok(!up2.some((x) => x.pendingInApp));
+});
