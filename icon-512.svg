@@ -1,7 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#0E0D10"/>
-  <g transform="translate(146,91) scale(11)">
-    <path transform="translate(2,2)" fill="#5A3B78" d="M13 0 L3 15 H9 L5 28 L21 11 H14 Z"/>
-    <path fill="#D3B47C" d="M13 0 L3 15 H9 L5 28 L21 11 H14 Z"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="70%"><stop offset="0" stop-color="#1D1A22"/><stop offset="1" stop-color="#0E0D10"/></radialGradient>
+    <linearGradient id="au" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EEDCB3"/><stop offset=".55" stop-color="#D3B47C"/><stop offset="1" stop-color="#A9844C"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g transform="translate(256 256) scale(1) translate(-256 -256)">
+    <circle cx="256" cy="256" r="178" fill="none" stroke="url(#au)" stroke-width="5"/>
+    <circle cx="256" cy="256" r="163" fill="none" stroke="#5A3B78" stroke-width="2"/>
+    <path d="M168 338 V180 L256 284 L344 180 V338" fill="none" stroke="url(#au)" stroke-width="30" stroke-linejoin="miter" stroke-miterlimit="10"/>
+    <path d="M256 312 L270 334 L256 356 L242 334 Z" fill="#8E6BB2"/>
   </g>
 </svg>
