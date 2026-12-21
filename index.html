@@ -534,6 +534,35 @@
   .burst i{position:absolute;width:7px;height:7px;border-radius:2px;transform:rotate(45deg);animation:spark 1.1s cubic-bezier(.15,.7,.3,1) forwards;box-shadow:0 0 8px rgba(243,221,166,.8)}
   @keyframes spark{0%{transform:translate(0,0) rotate(45deg) scale(1);opacity:1}100%{transform:translate(var(--dx),calc(var(--dy) + 60px)) rotate(225deg) scale(.3);opacity:0}}
   @media (prefers-reduced-motion:reduce){.card.todaycard,.heroart img,.sleepcard,.card.todaycard .btn::after{animation:none!important}}
+
+  .timerbar{display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:center;padding:11px 14px;border-radius:16px;margin:0 0 12px;
+    background:linear-gradient(135deg,color-mix(in srgb,var(--amber) 14%,var(--surface)),var(--surface));border:1px solid color-mix(in srgb,var(--amber) 30%,transparent);box-shadow:inset 0 1px 0 var(--hl),var(--depth)}
+  .todaycard .timerbar{margin:12px 0 0}
+  .tb-play{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--on-accent);
+    background:linear-gradient(180deg,color-mix(in srgb,var(--amber) 80%,#fff),var(--amber));box-shadow:0 6px 16px -6px var(--amber)}
+  .tb-play svg{width:18px;height:18px;fill:currentColor;margin-left:2px}
+  .tb-l b{display:block;font-size:14.5px}.tb-l small{display:block;color:var(--muted);font-size:12px}
+  .timerbar.on .tb-l b{font-family:"Archivo";font-size:28px;font-variant-numeric:tabular-nums;letter-spacing:-.01em;color:var(--amber);line-height:1.1}
+  .timerbar .btn{width:auto;padding:0 18px;margin:0}
+  .tb-dot{width:12px;height:12px;border-radius:50%;background:#E0565B;box-shadow:0 0 0 0 rgba(224,86,91,.6);animation:recdot 1.6s infinite;justify-self:center}
+  @keyframes recdot{70%{box-shadow:0 0 0 10px rgba(224,86,91,0)}100%{box-shadow:0 0 0 0 rgba(224,86,91,0)}}
+  .timerdone{font-size:13px;color:var(--muted);margin:-2px 0 12px}.timerdone b{color:var(--ink)}
+  .timerpill{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));z-index:120;display:flex;align-items:center;gap:8px;
+    padding:9px 16px;border-radius:999px;border:1px solid color-mix(in srgb,var(--amber) 35%,transparent);font:inherit;font-size:13px;color:var(--ink);cursor:pointer;
+    background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 10px 30px -8px rgba(0,0,0,.45)}
+  .timerpill b{font-family:"IBM Plex Mono";font-variant-numeric:tabular-nums;color:var(--amber)}
+
+  /* opstartlogo: draaiende gouden munt in 3D */
+  .smark3d{display:block;width:96px;height:100px;perspective:520px}
+  .sm-coin{position:relative;display:block;width:100%;height:100%;transform-style:preserve-3d;animation:coinspin 3.6s cubic-bezier(.45,.05,.25,1) .3s infinite}
+  .splash .sm-coin img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;backface-visibility:visible}
+  .splash .sm-edge{filter:brightness(.42) sepia(.6) saturate(1.4)}
+  .splash .sm-face{filter:drop-shadow(0 8px 20px rgba(0,0,0,.6)) drop-shadow(0 0 14px rgba(211,180,124,.35))}
+  .sm-sheen{position:absolute;inset:6% 10%;border-radius:50%;pointer-events:none;mix-blend-mode:screen;transform:translateZ(1px);
+    background:linear-gradient(115deg,transparent 35%,rgba(255,246,220,.75) 48%,transparent 60%);background-size:260% 100%;animation:coinsheen 3.6s ease-in-out .3s infinite}
+  @keyframes coinspin{0%{transform:rotateY(0) rotateX(8deg)}55%{transform:rotateY(360deg) rotateX(8deg)}100%{transform:rotateY(360deg) rotateX(8deg)}}
+  @keyframes coinsheen{0%,45%{background-position:120% 0;opacity:0}55%{opacity:1}75%,100%{background-position:-60% 0;opacity:0}}
+  @media (prefers-reduced-motion:reduce){.sm-coin,.sm-sheen{animation:none}}
 </style>
 </head>
 <body>
@@ -543,7 +572,7 @@
 <div class="toast" id="toast"></div>
 
 <div class="splash" id="splash">
-  <div class="splashname"><img class="smark" src="logo-mark.svg" alt=""><span><span class="sw1">Muscle</span> <span class="sw2">Screamer</span></span></div>
+  <div class="splashname"><span class="smark3d" aria-hidden="true"><span class="sm-coin"><img class="sm-edge" style="transform:translateZ(-1px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-2px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-3px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-4px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-5px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-6px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-7px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-8px)" src="logo-mark.svg" alt=""><img class="sm-face" src="logo-mark.svg" alt=""><span class="sm-sheen"></span></span></span><span><span class="sw1">Muscle</span> <span class="sw2">Screamer</span></span></div>
   <img src="splash.jpg" alt="">
   <button class="splashbtn" id="splashGo">Let's go</button>
 </div>
@@ -555,7 +584,7 @@ const KEY="krachtlog_v2";
 let S=load();
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}}
 function writeLS(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};S.planSkip=S.planSkip||{};S.measure=S.measure||{};S.wellness=S.wellness||{};S.schedule=S.schedule||{shifts:{},sleep:null};S.schedule.shifts=S.schedule.shifts||{};S.schedPending=S.schedPending||{shifts:{}};S.sleep=S.sleep||{needH:8,plans:{}};S.sleep.plans=S.sleep.plans||{};S.wellPending=S.wellPending||[];S.foodDone=S.foodDone||{};S.foodDonePending=S.foodDonePending||[];S.measurePending=S.measurePending||[];if(S.targets===undefined)S.targets=null;S.targetsTs=S.targetsTs||0;
+function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};S.planSkip=S.planSkip||{};S.measure=S.measure||{};S.wellness=S.wellness||{};S.schedule=S.schedule||{shifts:{},sleep:null};S.schedule.shifts=S.schedule.shifts||{};S.schedPending=S.schedPending||{shifts:{}};S.sleep=S.sleep||{needH:8,plans:{}};S.sess=S.sess||[];S.timer=S.timer||null;S.sleep.plans=S.sleep.plans||{};S.wellPending=S.wellPending||[];S.foodDone=S.foodDone||{};S.foodDonePending=S.foodDonePending||[];S.measurePending=S.measurePending||[];if(S.targets===undefined)S.targets=null;S.targetsTs=S.targetsTs||0;
   if(!S._measMigr){S._measMigr=1;Object.keys(S.weights||{}).forEach(d=>{if(!S.measure[d]){S.measure[d]={weight_kg:+S.weights[d],by:"app",ts:Date.now()};if(!S.measurePending.includes(d))S.measurePending.push(d)}})}
   S.steps=S.steps||{};S.food=S.food||[];S.foodDel=S.foodDel||[];S.weights=S.weights||{};S.profile=S.profile||{};
   S.fast=Object.assign({on:true,start:"20:00",end:"12:00",push:false},S.fast||{});
@@ -813,7 +842,7 @@ function activeProgramId(){
 }
 
 /* ---------- router ---------- */
-function render(){renderBar();const a=$("#app");a.innerHTML="";
+function render(){renderBar();try{timerPill()}catch(e){}const a=$("#app");a.innerHTML="";
   try{
     ({start:renderStart,prog:renderProg,day:renderDay,cardio:renderCardio,report:renderReport,abs:renderAbs,plan:renderPlan,food:renderFood}[view.name]||renderStart)(a);
   }catch(e){
@@ -1482,6 +1511,9 @@ function renderDay(a){
           : "Nog niet compleet: "+esc(dcInfo.missing.join(", "))+".") );
   statusBanner.style.marginBottom="10px";
   a.appendChild(statusBanner);
+  if(!skipInfo&&!dcInfo.complete)a.appendChild(timerBar("kracht",day.label||p.name,{dk,pid:p.id,w:view.w,d:view.d}));
+  {const ss=sessionsOn(todayKey()).filter(x=>x.kind==="kracht");if(ss.length&&dcInfo.complete){const x=ss[ss.length-1];
+    a.appendChild(el("div","timerdone",`Duur: <b>${x.min} min</b> · ${new Date(x.start).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"})}–${new Date(x.end).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"})}`))}}
 
   const skipBtn=el("button","btn ghost small",skipInfo?"Overslaan ongedaan maken":"Training overslaan");
   skipBtn.style.marginBottom="14px";
@@ -1751,6 +1783,7 @@ function finishEx(){
     toast((bw?"Vul minstens één set met herhalingen in":"Vul gewicht én herhalingen in voor minstens één set")+who+".");
     return;
   }
+  if(!S.timer){const pp=prog(view.pid);S.timer={kind:"kracht",title:(pp.weeks.find(x=>x.n===view.w).days[view.d].label)||pp.name,start:Date.now(),date:todayKey(),auto:true,dk:dayKey(pp.id,view.w,view.d),pid:pp.id,w:view.w,d:view.d}}
   const hist=S.log[lk]||[];
   const prevSrc=hist.length?hist:historyForExercise(ex,lk);
   const prev=prevSrc.length?prevSrc[prevSrc.length-1]:null;
@@ -1771,6 +1804,8 @@ function finishEx(){
   }
   toast(msg);
   if(msg!=="Opgeslagen.")burst(innerWidth/2,innerHeight*0.42,28);
+  {const pp=prog(view.pid),dy=pp.weeks.find(x=>x.n===view.w).days[view.d];
+   if(S.timer&&S.timer.kind==="kracht"&&dayCompleteInfo(pp,dy).complete){const m=stopTimer(true);setTimeout(()=>{toast("Training klaar in "+m+" min 💪");burst(innerWidth/2,innerHeight*0.35,40)},1400);render()}}
 }
 
 /* ---------- cardio ---------- */
@@ -2000,12 +2035,12 @@ function drawBackup(){
 }
 function exportCode(){try{return btoa(unescape(encodeURIComponent(JSON.stringify(
   {v:3,log:S.log,done:S.done,cardio:S.cardio,exNote:S.exNote,theme:S.theme,dayCardio:S.dayCardio,daySteps:S.daySteps,skipped:S.skipped,
-   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints,planSkip:S.planSkip,measure:S.measure,targets:S.targets,wellness:S.wellness,foodDone:S.foodDone,schedule:S.schedule,sleep:S.sleep}))))}catch(e){return""}}
+   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints,planSkip:S.planSkip,measure:S.measure,targets:S.targets,wellness:S.wellness,foodDone:S.foodDone,schedule:S.schedule,sleep:S.sleep,sess:S.sess}))))}catch(e){return""}}
 function importCode(str){try{const o=JSON.parse(decodeURIComponent(escape(atob(String(str).trim()))));
   if(typeof o!=="object"||!o)return false;
   S.log=o.log||{};S.done=o.done||{};S.cardio=o.cardio||[];S.exNote=o.exNote||{};
   S.dayCardio=o.dayCardio||{};S.daySteps=o.daySteps||{};S.skipped=o.skipped||{};
-  ["steps","food","weights","profile","fast","run","plan","complaints","planSkip","measure","targets","wellness","foodDone","schedule","sleep"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
+  ["steps","food","weights","profile","fast","run","plan","complaints","planSkip","measure","targets","wellness","foodDone","schedule","sleep","sess"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
   if(o.theme){S.theme=o.theme;document.documentElement.setAttribute("data-theme",o.theme)}
   save();S._backupAt=S._mtime;writeLS();return true}catch(e){return false}}
 
@@ -2326,7 +2361,8 @@ function daySummary(ds){
   const d=pdate(ds),pl=planForDate(d);
   return {date:ds,weekday:DOW_NL[(d.getDay()+6)%7],planWeek:pl.w,planned:{type:pl.type,title:pl.title},
     strength:strengthOnDate(ds),cardio:cardioOnDate(ds).map(e=>({type:e.type,min:e.min,hr:e.hr,speed:e.speed,knee:e.knee||null})),
-    skipped:S.planSkip[ds]?S.planSkip[ds].reason:undefined,steps:stepsOn(ds)||null,stepsTarget:stepsTarget(pl.w),weightKg:S.weights[ds]||null,energy:energyOn(ds)};
+    skipped:S.planSkip[ds]?S.planSkip[ds].reason:undefined,
+    sessions:sessionsOn(ds).map(x=>({kind:x.kind,title:x.title,start:new Date(x.start).toTimeString().slice(0,5),end:new Date(x.end).toTimeString().slice(0,5),minutes:x.min,startedAutomatically:x.auto||undefined})),steps:stepsOn(ds)||null,stepsTarget:stepsTarget(pl.w),weightKg:S.weights[ds]||null,energy:energyOn(ds)};
 }
 async function pushState(){
   if(!linked())return;
@@ -2782,6 +2818,7 @@ function trainingSnapshot(){
   const names=[...new Set(ap.weeks.flatMap(w=>w.days.flatMap(d=>d.exercises.map(e=>e._sub?e._sub.orig.name:e._adj?e._adj.orig:e.name))))];
   const fo=firstOpenDay(ap);const fwk=ap.weeks.find(z=>z.n===fo.w);
   return {program:{id:ap.id,name:ap.name,weeksN:ap.weeksN,currentWeek:cw,focus:ap.focus},weeks,exerciseNames:names,
+    averageMinutes:{strength:avgMinutes("kracht"),cardio:avgMinutes("cardio")},
     nextSession:fwk?{week:fo.w,dayIndex:fo.d,label:(fwk.days[fo.d]||{}).label||""}:null,
     programs:DATA.programs.map(p=>({id:p.id,name:p.name,weeks:p.weeksN}))};
 }
@@ -2808,12 +2845,14 @@ function todaySection(){
   } else if(pl.type==="run"||pl.type==="bike"){
     const done=cardioOnDate(todayKey()).length>0;
     const b=el("button","btn small"+(done?" ghost":""),done?"✓ Gelogd — nog een sessie loggen":"Sessie loggen");b.onclick=()=>logPlanSession(pl);acts.appendChild(b);
+    if(!done)c._timer=timerBar("cardio",pl.title,null,m=>logPlanSession(Object.assign({},pl,{min:m})));
   }
   const pb=el("button","btn ghost small","Hele plan");pb.onclick=()=>go({name:"plan"});acts.appendChild(pb);
   const sk=S.planSkip[todayKey()];
   if(sk){acts.innerHTML="";c.classList.add("skippedday");
     c.appendChild(el("div","skipnote",`<b>Vandaag overgeslagen</b><span>Reden: ${esc(sk.reason)}</span>`));
     const u=el("button","btn ghost small","Ongedaan maken");u.onclick=()=>undoPlanSkip(todayKey());acts.appendChild(u);acts.appendChild(pb);}
+  if(c._timer&&!sk)c.appendChild(c._timer);
   c.appendChild(acts);
   if(!sk&&pl.type!=="rest"&&pl.type!=="pre"){const lr=el("div","tc-links");
     const sb=el("button","linkbtn","Dag overslaan");sb.onclick=()=>openPlanSkip(todayKey());lr.appendChild(sb);
@@ -3042,6 +3081,35 @@ async function syncMeasureTargets(){
   return ch;
 }
 
+
+/* ---------- trainingstimer: start/stop, duur voor de planning ---------- */
+function fmtClock(ms){const t=Math.max(0,Math.floor(ms/1000)),h=Math.floor(t/3600),m=Math.floor(t%3600/60),x=t%60;return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0")}
+function startTimer(kind,title,extra){
+  if(S.timer){toast("Er loopt al een timer: "+S.timer.title);return false}
+  S.timer=Object.assign({kind,title,start:Date.now(),date:todayKey()},extra||{});save();render();return true}
+function stopTimer(silent){
+  const t=S.timer;if(!t)return 0;const end=Date.now(),min=Math.max(1,Math.round((end-t.start)/60000));
+  S.sess.push({date:t.date,kind:t.kind,title:t.title,start:t.start,end,min,auto:!!t.auto});S.sess=S.sess.slice(-300);S.timer=null;save();
+  if(!silent)toast(`${t.title}: ${min} min. Opgeslagen voor je planning.`);return min}
+function sessionsOn(ds){return (S.sess||[]).filter(x=>x.date===ds)}
+function avgMinutes(kind){const l=(S.sess||[]).filter(x=>x.kind===kind&&!x.auto).slice(-10);return l.length?Math.round(l.reduce((a,x)=>a+x.min,0)/l.length):null}
+function timerBar(kind,title,extra,onStop){
+  const t=S.timer,mine=t&&t.kind===kind&&(!extra||!extra.dk||t.dk===extra.dk);
+  const b=el("div","timerbar"+(mine?" on":""));
+  if(mine){b.innerHTML=`<span class="tb-dot"></span><span class="tb-l"><small>Bezig sinds ${new Date(t.start).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"})}</small><b data-timer>${fmtClock(Date.now()-t.start)}</b></span>`;
+    const s2=el("button","btn small","Stop");s2.onclick=()=>{const m=stopTimer();if(onStop)onStop(m);else render()};b.appendChild(s2)}
+  else{const avg=avgMinutes(kind);
+    b.innerHTML=`<span class="tb-play">${SV('<path d="M8 5l11 7-11 7z"/>')}</span><span class="tb-l"><b>Start ${esc(kind==="kracht"?"training":"sessie")}</b><small>${avg?"Gemiddeld "+avg+" min":"Houdt bij hoe lang het duurt"}</small></span>`;
+    b.onclick=()=>startTimer(kind,title,extra);b.style.cursor="pointer"}
+  return b}
+function timerPill(){
+  const t=S.timer;let pill=$("#timerpill");
+  if(!t){if(pill)pill.remove();return}
+  if(!pill){pill=el("button","timerpill");pill.id="timerpill";document.body.appendChild(pill)}
+  pill.innerHTML=`<span class="tb-dot"></span>${esc(t.title)} <b data-timer>${fmtClock(Date.now()-t.start)}</b>`;
+  pill.onclick=()=>{if(t.kind==="kracht"&&t.pid)go({name:"day",pid:t.pid,w:t.w,d:t.d});else go({name:"start"})};
+}
+setInterval(()=>{if(!S.timer)return;const v=fmtClock(Date.now()-S.timer.start);document.querySelectorAll("[data-timer]").forEach(n=>n.textContent=v)},1000);
 
 /* ---------- nachtrust: wektijd → bedtijd ---------- */
 const hmToMin=t=>{const [h,m]=String(t).split(":").map(Number);return h*60+m};
