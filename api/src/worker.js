@@ -251,11 +251,12 @@ const TOOLS = [
   },
   {
     name: "adjust_session", title: "Eén training aanpassen",
-    description: "Pas één training aan zonder het schema te veranderen. action=move: verplaats de training van from_date naar to_date. action=swap_exercise: vervang één oefening alleen in de eerstvolgende krachtsessie (replace_with + korte uitvoering). action=skip_exercise: sla één oefening alleen in de eerstvolgende sessie over. Vraag eerst akkoord aan de gebruiker; terugdraaien met undo_adjustment.",
+    description: "Pas één training aan zonder het schema te veranderen. action=move: verplaats de training van from_date naar to_date. action=swap_exercise: vervang één oefening alleen in de eerstvolgende krachtsessie (replace_with + korte uitvoering). action=skip_exercise: sla één oefening alleen in de eerstvolgende sessie over. Controleer een verplaatsing eerst met dry_run=true en toon de botsingen; vraag dan akkoord aan de gebruiker. Terugdraaien met undo_adjustment.",
     inputSchema: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["move", "swap_exercise", "skip_exercise"] },
+        dry_run: { type: "boolean", description: "bij move: alleen controleren op botsingen (dienst, herstelslaap, andere training), niets opslaan" },
         from_date: { type: "string" }, to_date: { type: "string" },
         exercise_name: { type: "string" }, replace_with: { type: "string" }, replace_howto: { type: "string" },
         replace_equipment: { type: "string", enum: ["barbell", "dumbbell", "cable", "machine", "smith", "band", "bodyweight"] },
@@ -516,12 +517,38 @@ function cleanShift(x) {
   if (!SHIFT_TYPES.includes(type)) throw new Error("diensttype moet vroeg, dag, laat, nacht, standby of vrij zijn");
   const o = { type };
   if (x.confirmed === false) o.unconfirmed = true;
+  if (x.was_standby || x.wasStandby) o.wasStandby = true;
   for (const k of ["start", "end"]) if (x[k]) { if (!/^\d{1,2}:\d{2}$/.test(x[k])) throw new Error(k + " als HH:MM"); o[k] = x[k].padStart(5, "0"); }
   return o;
 }
 function shiftsAround(sch, date, before, after) {
   const out = [];
   for (let i = -before; i <= after; i++) { const d = new Date(date + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + i); const ds = d.toISOString().slice(0, 10); if (sch.shifts[ds]) out.push({ date: ds, ...sch.shifts[ds] }); }
+  return out;
+}
+/* botsingen bij het verplaatsen van een training */
+function moveConflicts(state, sch, from, to) {
+  const out = [];
+  const up = (state && state.upcoming) || [];
+  const plan = (ds) => up.find((x) => x.date === ds);
+  const add = (ds, n) => numDay(dayNum(ds) + n);
+  const shift = (ds) => sch.shifts[ds];
+  const src = plan(from);
+  const heavy = (p) => p && p.type === "kracht";
+  const t = plan(to);
+  if (t && t.type !== "rest" && t.type !== "pre" && to !== from) out.push(`${to} staat al ${t.title} gepland`);
+  for (const n of [-1, 1]) { const p = plan(add(to, n)); if (heavy(src) && heavy(p) && add(to, n) !== from) out.push(`krachttraining direct ${n < 0 ? "na" : "voor"} ${p.title} op ${add(to, n)}`); }
+  const sh = shift(to);
+  if (sh) {
+    if (sh.type === "nacht") out.push(`nachtdienst op ${to}${sh.start ? " vanaf " + sh.start : ""}: alleen licht en ruim vóór de dienst`);
+    if (sh.type === "standby") out.push(`stand-by op ${to}: je kunt opgeroepen worden (vroeg, laat of nacht) — kort en verschuifbaar houden`);
+    if (sh.unconfirmed) out.push(`dienst op ${to} is nog niet bevestigd`);
+  }
+  const prev = shift(add(to, -1));
+  if (prev && prev.type === "nacht") out.push(`${to} is de dag na een nachtdienst: eerst herstelslaap, geen zware training`);
+  const sd = sch.sleepDays && sch.sleepDays[to];
+  if (sd) out.push(`herstelslaap ${sd.from}–${sd.to} op ${to}`);
+  if (!up.length) out.push("let op: geen planning van de app ontvangen; open de app één keer");
   return out;
 }
 /* meerdere pijnchecks per dag: pijn per moment, 'pain' = hoogste per plek */
@@ -747,8 +774,10 @@ async function callTool(env, name, args) {
     if (act === "move") {
       const from = dateArg(args.from_date), to = dateArg(args.to_date);
       if (from === to) throw new Error("from_date en to_date zijn gelijk");
+      const conflicts = moveConflicts(state, await scheduleGet(env), from, to);
+      if (args.dry_run) return { text: conflicts.length ? "Voorstel botst met: " + conflicts.join("; ") + "." : "Geen botsingen gevonden.", data: { from, to, conflicts, saved: false } };
       const a = await addAdj(env, { id: crypto.randomUUID().slice(0, 8), type: "move", from, to, reason: String(args.reason || "").slice(0, 300), at: Date.now(), by: "DOT" });
-      return { text: `Training van ${from} verplaatst naar ${to} (${a.id}). Terugdraaien kan met undo_adjustment.`, data: a };
+      return { text: `Training van ${from} verplaatst naar ${to} (${a.id}).${conflicts.length ? " Let op: " + conflicts.join("; ") + "." : ""} Terugdraaien kan met undo_adjustment.`, data: { ...a, conflicts } };
     }
     if (act === "swap_exercise" || act === "skip_exercise") {
       const ns = t && t.nextSession;
@@ -843,7 +872,7 @@ async function mcpMessage(env, msg) {
         protocolVersion: (params && params.protocolVersion) || "2025-06-18",
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. Herstel en pijn: log_recovery; bij pijn ≥4 of slecht herstel eerst belasting omlaag. Corrigeer maaltijden met update_meal in plaats van opnieuw te loggen. Krachtprogressie: get_exercise_history. Hij werkt wisseldiensten (KNMI): plan training, eetvenster en herinneringen rond zijn rooster (get_work_schedule / set_work_schedule); na een nachtdienst geen zware training. Eén training verplaatsen of één oefening eenmalig vervangen: adjust_session, na zijn akkoord. Je kunt zijn agenda inzien: neem zijn diensten zelf over met set_work_schedule (alleen dienst + tijden), zet de wektijd met set_wake_time op basis van de dienst van morgen, en stel voor trainingen te verplaatsen naar dagen waarop het past (bv. niet na een nachtdienst, kracht op vrije of vroege dagen). De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
+        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. Herstel en pijn: log_recovery; bij pijn ≥4 of slecht herstel eerst belasting omlaag. Corrigeer maaltijden met update_meal in plaats van opnieuw te loggen. Krachtprogressie: get_exercise_history. Hij werkt wisseldiensten (KNMI): plan training, eetvenster en herinneringen rond zijn rooster (get_work_schedule / set_work_schedule); na een nachtdienst geen zware training. Stand-by = hij kan opgeroepen worden voor een vroege, late of nachtdienst (bij ziekte van een collega): plan op stand-bydagen alleen iets korts en verschuifbaars; als de app 'wasStandby' toont is hij opgeroepen. Eén training verplaatsen of één oefening eenmalig vervangen: adjust_session, na zijn akkoord. Je kunt zijn agenda inzien: neem zijn diensten zelf over met set_work_schedule (alleen dienst + tijden), zet de wektijd met set_wake_time op basis van de dienst van morgen, en stel voor trainingen te verplaatsen naar dagen waarop het past (bv. niet na een nachtdienst, kracht op vrije of vroege dagen). De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
       });
     }
     if (isNote) return null;

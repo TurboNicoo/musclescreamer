@@ -389,6 +389,7 @@
   .movecell{font:inherit;text-align:left;padding:9px 10px;border-radius:12px;border:1px solid var(--hairline);background:var(--surface);color:var(--ink);cursor:pointer;min-height:64px}
   .movecell b{display:block;font-size:13px}.movecell small{display:block;color:var(--muted);font-size:11px;margin-top:2px;line-height:1.25}
   .movecell .shchip{margin:4px 0 0}
+  .mvwarn{display:block;font-style:normal;font-size:10.5px;color:var(--warn);margin-top:4px;line-height:1.2}
   .movecell.on{border-color:var(--amber);background:var(--amber-soft)}
   .sleepcard{position:relative;overflow:hidden;display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:center;width:100%;text-align:left;padding:13px 14px;border-radius:16px;
     border:1px solid color-mix(in srgb,#8C9BFF 28%,transparent);color:#ECEAF6;font:inherit;cursor:pointer;
@@ -401,6 +402,9 @@
   .sl-moon::after{content:"";position:absolute;width:30px;height:30px;border-radius:50%;left:9px;top:-4px;background:#22244A}
   .sleepcard.soon,.sleepcard.now{animation:slpulse 3s ease-in-out infinite}
   @keyframes slpulse{50%{box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 4px rgba(140,155,255,.18),0 14px 30px -12px rgba(40,40,120,.55)}}
+  .standbycard{padding:12px 14px;border-radius:16px;background:color-mix(in srgb,#C98F6B 12%,var(--surface));border:1px solid color-mix(in srgb,#C98F6B 40%,transparent);box-shadow:inset 0 1px 0 var(--hl)}
+  .standbycard b{display:block;font-size:14px}.standbycard small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+  .sbbtns{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.sbbtns .shb{padding:10px 0;font-size:13px}
   .daysleep{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:center;padding:12px 14px;border-radius:16px;color:#ECEAF6;
     background:linear-gradient(135deg,#2B2E5E,#16172E);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
   .daysleep b{display:block;font-size:14px}.daysleep small{display:block;color:#B9BCE0;font-size:12.5px}
@@ -2328,7 +2332,7 @@ async function pushState(){
   if(!linked())return;
   try{
     const days=[];for(let i=13;i>=0;i--)days.push(daySummary(dstr(addDays(new Date(),-i))));
-    const upcoming=[1,2,3,4,5,6,7].map(i=>{const d=addDays(new Date(),i),p=planForDate(d);return {date:dstr(d),type:p.type,title:p.title}});
+    const upcoming=Array.from({length:28},(_,i)=>i).map(i=>{const d=addDays(new Date(),i),p=planForDate(d);return {date:dstr(d),type:p.type,title:p.title}});
     await api("/api/state",{method:"POST",body:{v:1,updated:Date.now(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone,
       fast:{on:!!S.fast.on,start:S.fast.start,end:S.fast.end},goal:(S.profile||{}).goal||"af",
       run:{level:S.run.level||0,levelText:runLevelInfo(S.run.level||0).title,kneeWarnings21d:kneeWarnings()},
@@ -2789,6 +2793,7 @@ function todaySection(){
   if(S.fast.on){const fc=fastCard(false);fc.onclick=()=>go({name:"food"});fc.style.cursor="pointer";box.appendChild(fc)}
   const kr=pendingKneeRun();if(kr)box.appendChild(kneeBox(kr,"Kniecheck"));
   box.appendChild(complaintsBanner());
+  {const sb=standbyCard(todayKey());if(sb)box.appendChild(sb);}
   {const sd=(S.schedule.sleepDays||{})[todayKey()];if(sd)box.appendChild(el("div","daysleep",`<span class="sl-moon"></span><span><b>Slapen overdag ${esc(sd.from)}–${esc(sd.to)}</b><small>Na je nachtdienst: verduisteren, telefoon stil. Training pas daarna, licht.</small></span>`));}
   {const sc=sleepCard();if(sc)box.appendChild(sc);}
   box.appendChild(wellnessCard());
@@ -2829,7 +2834,7 @@ function openMoveSession(ds){
     inr.appendChild(el("div","prose","Alleen deze ene training schuift; de rest van je schema blijft staan. DOT ziet de verplaatsing ook."));
     const g=el("div","movegrid");
     for(let i=1;i<=6;i++){const d=addDays(pdate(ds),i),dd=dstr(d),o=planForDate(d),sh=shiftOn(dd);
-      const b=el("button","movecell"+(st.to===dd?" on":""),`<b>${esc(DOW_NL[(d.getDay()+6)%7].slice(0,2))} ${d.getDate()}</b><small>${esc(o.type==="rest"?"rustdag":o.title)}</small>${sh?`<em class="shchip sh-${sh.type}">${esc(sh.type)}</em>`:""}`);
+      const b=el("button","movecell"+(st.to===dd?" on":""),`<b>${esc(DOW_NL[(d.getDay()+6)%7].slice(0,2))} ${d.getDate()}</b><small>${esc(o.type==="rest"?"rustdag":o.title)}</small>${sh?`<em class="shchip sh-${sh.type}">${esc(SHIFT_LABEL[sh.type]||sh.type)}</em>`:""}${(()=>{const pv=shiftOn(dstr(addDays(d,-1)));const w=[];if(pv&&pv.type==="nacht")w.push("na nachtdienst");if(sh&&sh.type==="nacht")w.push("nachtdienst");if(sh&&sh.type==="standby")w.push("kan opgeroepen worden");if(o.type!=="rest")w.push("al training");return w.length?`<i class="mvwarn">⚠ ${esc(w.join(" · "))}</i>`:""})()}`);
       b.onclick=()=>{st.to=dd;redraw()};g.appendChild(b)}
     inr.appendChild(g);
     const ta=el("textarea","namein");ta.rows=2;ta.placeholder="Reden (optioneel), bv. late dienst";ta.value=st.reason;ta.oninput=()=>st.reason=ta.value;inr.appendChild(ta);
@@ -3099,9 +3104,13 @@ async function syncSleep(){
 /* ---------- werkrooster (wisseldiensten) ---------- */
 const SHIFT_LABEL={vroeg:"Vroeg",dag:"Dag",laat:"Laat",nacht:"Nacht",standby:"Stand-by",vrij:"Vrij"};
 const SHIFT_DEF={vroeg:["07:00","15:00"],dag:["08:30","17:00"],laat:["15:00","23:00"],nacht:["23:00","07:00"]};
+function callUp(ds,type){const tm=shiftTimes(type);S.schedule.shifts[ds]=Object.assign({type,wasStandby:true},tm?{start:tm[0],end:tm[1]}:{});S.schedPending.shifts[ds]=S.schedule.shifts[ds];save();render();if(linked())setTimeout(syncFood,200);toast("Opgeroepen voor "+SHIFT_LABEL[type].toLowerCase()+"dienst — DOT weet het.")}
+function standbyCard(ds){const sh=shiftOn(ds);if(!sh||sh.type!=="standby")return null;
+  const c=el("div","standbycard",`<span><b>Stand-by vandaag</b><small>Opgeroepen? Tik je dienst aan, dan past de planning zich aan.</small></span>`);
+  const g=el("div","sbbtns");["vroeg","laat","nacht"].forEach(t=>{const b=el("button","shb sh-"+t,SHIFT_LABEL[t]);b.onclick=()=>callUp(ds,t);g.appendChild(b)});c.appendChild(g);return c}
 function shiftOn(ds){return (S.schedule.shifts||{})[ds]||null}
 function shiftTimes(t){const d=Object.assign({},SHIFT_DEF,S.schedule.defaults||{});return d[t]||null}
-function shiftChip(ds){const sh=shiftOn(ds);if(!sh)return "";return `<em class="shchip sh-${sh.type}${sh.unconfirmed?" unconf":""}">${esc(SHIFT_LABEL[sh.type]||sh.type)}${sh.start?" "+sh.start+"–"+sh.end:""}${sh.unconfirmed?" ?":""}</em>`}
+function shiftChip(ds){const sh=shiftOn(ds);if(!sh)return "";return `<em class="shchip sh-${sh.type}${sh.unconfirmed?" unconf":""}">${esc(SHIFT_LABEL[sh.type]||sh.type)}${sh.start?" "+sh.start+"–"+sh.end:""}${sh.unconfirmed?" ?":""}${sh.wasStandby?" · opgeroepen":""}</em>`}
 function setShift(ds,type){
   if(!type)delete S.schedule.shifts[ds];else{const tm=shiftTimes(type);S.schedule.shifts[ds]=Object.assign({type},tm?{start:tm[0],end:tm[1]}:{})}
   S.schedPending.shifts[ds]=S.schedule.shifts[ds]||null;save();

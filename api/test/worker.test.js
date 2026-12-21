@@ -268,3 +268,22 @@ test("nachtrust: wektijd → bedtijd-meldingen en avondvraag", async () => {
     assert.deepEqual(await cron(env, new Date("2026-12-25T01:30:10Z")), [["slaap:2026-12-24", 201]]);
   } finally { globalThis.fetch = orig; }
 });
+
+test("verplaatsen: botsingen vooraf (dry_run) en stand-by-oproep", async () => {
+  const env = makeEnv();
+  const tool = async (name, args) => (await mcp(env, "tools/call", { name, arguments: args })).result;
+  await call(env, "/api/state", { method: "POST", body: { days: [], upcoming: [
+    { date: "2026-12-23", type: "kracht", title: "Fullbody B" }, { date: "2026-12-24", type: "run", title: "Hardlopen" },
+    { date: "2026-12-25", type: "kracht", title: "Fullbody C" }, { date: "2026-12-26", type: "rest", title: "Rustdag" } ] } });
+  await tool("set_work_schedule", { shifts: [{ date: "2026-12-23", type: "nacht", start: "23:00", end: "07:00" }, { date: "2026-12-26", type: "standby" }], sleep_windows: [{ date: "2026-12-24", from: "08:00", to: "14:00" }] });
+  const d = (await tool("adjust_session", { action: "move", from_date: "2026-12-23", to_date: "2026-12-24", dry_run: true, reason: "x" })).structuredContent;
+  assert.equal(d.saved, false);
+  assert.ok(d.conflicts.some((c) => c.includes("na een nachtdienst")));
+  assert.ok(d.conflicts.some((c) => c.includes("herstelslaap")));
+  assert.ok(d.conflicts.some((c) => c.includes("Fullbody C")));
+  assert.equal((await call(env, "/api/adjust").then((r) => r.json())).list.length, 0);
+  const s = (await tool("adjust_session", { action: "move", from_date: "2026-12-23", to_date: "2026-12-26", dry_run: true, reason: "x" })).structuredContent;
+  assert.ok(s.conflicts.some((c) => c.includes("stand-by")));
+  await call(env, "/api/schedule", { method: "POST", body: { shifts: { "2026-12-26": { type: "laat", start: "15:00", end: "23:00", wasStandby: true } } } });
+  assert.equal((await tool("get_work_schedule", {})).structuredContent.shifts.find((x) => x.date === "2026-12-26").wasStandby, true);
+});
