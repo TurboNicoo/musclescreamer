@@ -359,3 +359,16 @@ test("nachtdienst met einddatum, hersteldag, trainingsvensters en logstatus", as
   assert.equal(w.days[0].availability.status, "bevestigd door Nico");
   assert.equal((await call(env, "/api/avail", { method: "POST", body: { date: "x" } })).status, 400);
 });
+
+test("geen wekker nodig: geen bedtijdmeldingen en geen avondvraag", async () => {
+  const env = makeEnv();
+  const tool = async (name, args) => (await mcp(env, "tools/call", { name, arguments: args })).result;
+  await call(env, "/api/sleep", { method: "POST", body: { date: "2026-12-24", noAlarm: true } });
+  const d = (await tool("get_day_summary", { date: "2026-12-24" })).structuredContent;
+  assert.equal(d.sleepPlanTonight.noAlarm, true);
+  const u = (await tool("get_day_summary", { date: "2026-12-25" })).structuredContent;
+  assert.match(u.sleepPlanTonight, /onbekend/);
+  await tool("set_wake_time", { no_alarm: true, night_of: "2026-12-26" });
+  const sl = await call(env, "/api/sleep").then((x) => x.json());
+  assert.equal(sl.plans["2026-12-26"].noAlarm, true);
+});

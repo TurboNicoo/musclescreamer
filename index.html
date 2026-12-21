@@ -695,6 +695,17 @@
   .cb-ic{flex:none;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;color:var(--warn);
     background:linear-gradient(145deg,color-mix(in srgb,var(--warn) 34%,transparent),color-mix(in srgb,var(--warn) 10%,transparent));box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 5px 10px -4px color-mix(in srgb,var(--warn) 60%,transparent)}
   .cb-ic svg{width:18px;height:18px}.cb-go{margin-left:auto;font-size:22px;color:var(--faint)}
+
+  .guidebtn .cb-ic{color:var(--teal);background:linear-gradient(145deg,color-mix(in srgb,var(--teal) 34%,transparent),color-mix(in srgb,var(--teal) 10%,transparent))}
+  .guidehead{margin:4px 2px 14px}.guidehead h2{font-family:"Archivo";font-size:26px;margin:4px 0 6px}.guidehead p{color:var(--muted);font-size:14px;margin:0}
+  .guidebox{border:1px solid var(--hairline);border-radius:16px;background:var(--surface);background-image:var(--sheen);box-shadow:inset 0 1px 0 var(--hl),var(--depth);margin-bottom:10px;overflow:hidden}
+  .guidebox summary{list-style:none;display:flex;align-items:center;gap:10px;padding:14px;font-weight:600;font-size:15px;cursor:pointer}
+  .guidebox summary::-webkit-details-marker{display:none}
+  .guidebox summary::after{content:"›";margin-left:auto;color:var(--faint);font-size:20px;transition:transform .2s}
+  .guidebox[open] summary::after{transform:rotate(90deg)}
+  .g-n{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:600 12px "IBM Plex Mono";color:#1a1420;background:radial-gradient(circle at 35% 30%,#F6E3B4,#C9A162)}
+  .guidebox .prose{padding:0 16px 14px;font-size:14px;line-height:1.55}
+  .guidebox .prose ol,.guidebox .prose ul{padding-left:18px;margin:4px 0}.guidebox .prose li{margin:6px 0}.guidebox .prose p{margin:6px 0}
 </style>
 </head>
 <body>
@@ -976,7 +987,7 @@ function activeProgramId(){
 /* ---------- router ---------- */
 function render(){renderBar();try{timerPill()}catch(e){}const a=$("#app");a.innerHTML="";
   try{
-    ({start:renderStart,prog:renderProg,day:renderDay,cardio:renderCardio,report:renderReport,abs:renderAbs,plan:renderPlan,food:renderFood,agenda:renderAgenda}[view.name]||renderStart)(a);
+    ({start:renderStart,prog:renderProg,day:renderDay,cardio:renderCardio,report:renderReport,abs:renderAbs,plan:renderPlan,food:renderFood,agenda:renderAgenda,guide:renderGuide}[view.name]||renderStart)(a);
   }catch(e){
     view={name:"start"};S.view=view;writeLS();
     a.innerHTML="";renderBar();renderStart(a);
@@ -1016,6 +1027,7 @@ function renderBar(){
   if(view.name==="report"){ctx="Weekrapport";sub="Progressie-overzicht";back=()=>go({name:"start"})}
   if(view.name==="abs"){ctx="Buikspieren-kwartier";sub="Dagelijks — circa 15 minuten";back=()=>go({name:"start"})}
   if(view.name==="plan"){ctx="Opbouwplan";sub="Kracht · hardlopen · fietsen · stappen";back=()=>go({name:"start"})}
+  if(view.name==="guide"){ctx="Handleiding";sub="Wat jij doet · wat DOT doet";back=()=>go({name:"start"})}
   if(view.name==="agenda"){ctx="Agenda";sub="Trainingen · diensten · slaap";back=()=>go({name:"start"})}
   if(view.name==="food"){ctx="Eten & vasten";sub=S.fast.on?"16:8 · "+S.fast.start+" → "+S.fast.end:"Voeding en verbruik";back=()=>go({name:"start"})}
   const inr=el("div","bar-in");
@@ -1089,6 +1101,8 @@ function renderStart(a){
   {let nx=null;for(let k=0;k<14&&!nx;k++){const d=addDays(new Date(),k),ds=dstr(d),pl=planForDate(d);if(pl.type!=="rest"&&pl.type!=="pre"&&!S.planSkip[ds])nx={d,ds,pl}}
    g.appendChild(tile("t-agenda",TILE_IC.agenda,"Agenda",nx?esc(DOW_NL[(nx.d.getDay()+6)%7].slice(0,2))+" "+nx.d.getDate():"—",nx?esc(nx.pl.title)+(slotOn(nx.ds)?" · "+slotOn(nx.ds).start:""):"niets gepland",()=>go({name:"agenda"})));}
   a.appendChild(g);
+  const gb=el("button","complbtn guidebtn",`<span class="cb-ic">${SV('<path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5zM4 20.5A2.5 2.5 0 016.5 18H20v3H6.5"/>')}</span><span><b>Handleiding</b><small>Wat jij invult, wat DOT zelf doet</small></span><span class="cb-go">›</span>`);
+  gb.onclick=()=>go({name:"guide"});gb.style.marginTop="12px";a.appendChild(gb);
   const bkBtn=el("button","linkbtn bklink",`${ic.backup} Back-up beheren`);
   bkBtn.onclick=openBackup;
   a.appendChild(bkBtn);
@@ -3011,6 +3025,7 @@ function fastTile(){
 }
 function sleepTile(){
   const ds=eveningKey(),bf=bedFor(ds);
+  if(sleepPlan(ds)&&sleepPlan(ds).noAlarm)return tile("t-sleep",TILE_IC.sleep,"Nachtrust","Vrij","geen wekker · uitslapen",()=>openSleep(ds));
   if(!bf)return tile("t-sleep",TILE_IC.sleep,"Nachtrust","—","Wektijd invullen",()=>openSleep(ds));
   const left=Math.round((bf.bed-new Date())/60000);
   const sub=left>0?(left>=60?"over "+Math.floor(left/60)+"u "+String(left%60).padStart(2,"0")+"m":"over "+left+" min"):"tijd om te slapen";
@@ -3031,6 +3046,50 @@ function stepsTile(){
     `<span class="t-bar"><i style="width:${pct}%"></i></span>`);
 }
 
+
+/* ---------- handleiding ---------- */
+const GUIDE=[
+ ["Het idee in één zin","Jij traint, eet en slaapt; de app houdt alles bij en DOT (in ChatGPT) leest mee, plant en spreekt jou zelf aan. Jij hoeft DOT niets te vertellen wat de app al weet."],
+ ["Elke dag — wat jij doet (± 2 minuten)",`<ol>
+   <li><b>Ochtend:</b> tik op de tegel <b>Herstel</b> en vul slaap, energie en pijn in (10 seconden). DOT stuurt hier je training op bij.</li>
+   <li><b>Eten:</b> stuur DOT gewoon een foto of zin ("2 boterhammen met kaas en een kwark") — DOT logt het. Of tik op <b>Eten</b> → <i>Zelf toevoegen</i>. Vink 's avonds <b>Alles gegeten staat erin</b> aan; alleen complete dagen tellen mee in de gemiddelden.</li>
+   <li><b>Training:</b> tik op <b>Naar je training</b>. Per oefening: gewicht en reps, hoeveel reps je nog over had (RIR) en <b>pijn tijdens deze oefening</b>. De timer start vanzelf bij je eerste oefening en stopt als alles af is.</li>
+   <li><b>Na de training:</b> tik op <i>+ Pijncheck na je training</i> (bij Herstel) als je knie of onderarmen iets voelen.</li>
+   <li><b>Stappen:</b> tik op de tegel <b>Stappen</b> en vul het getal van je telefoon in.</li>
+   <li><b>Avond:</b> de app vraagt om 20:30 hoe laat je op moet. Vul je wektijd in, of kies <b>Geen wekker nodig — uitslapen</b>. Je krijgt een seintje 30 minuten voor bedtijd.</li>
+ </ol>`],
+ ["Wat DOT zelf doet",`<ul>
+   <li><b>08:00</b> — ochtendbericht: je dienst, de training van vandaag, tijd en één eet-tip.</li>
+   <li><b>21:00</b> — avondcheck: alleen wat nog ontbreekt (eten niet compleet, herstel niet ingevuld, wektijd).</li>
+   <li><b>Zondag 19:30</b> — weekrapport: training, voeding, gewicht en wat er volgende week verandert.</li>
+   <li>Neemt je <b>diensten</b> over uit je agenda, zet je <b>wektijd</b> op basis van je dienst en houdt rekening met de hersteldag na een nachtdienst.</li>
+   <li>Stelt <b>trainingsvensters</b> voor en verplaatst trainingen als het rooster botst — altijd eerst als voorstel.</li>
+   <li>Zet geplande trainingen in je <b>agenda (Gezamelijk)</b>: alleen "Gym — Fullbody A" en de tijd.</li>
+ </ul>`],
+ ["Wat alleen jij kunt doen (en DOT dus vraagt)",`<ul>
+   <li><b>Trainingsvensters bevestigen.</b> Een leeg blok in je agenda betekent niet dat je kunt (kinderen, je ex werkt). Tik op een dag in de weekstrook → <b>Klopt</b>, of vul zelf in van hoe laat tot hoe laat. DOT plant alleen in bevestigde blokken zonder het te vragen.</li>
+   <li><b>Akkoord op verplaatsingen.</b> DOT laat eerst zien waarmee iets botst; jij zegt ja of nee.</li>
+   <li><b>Uitzonderingen</b> die nergens staan ("woensdag help ik mijn neef") — één zin aan DOT is genoeg.</li>
+   <li><b>Pijn of klachten.</b> Vul ze in de app in; DOT past de belasting aan.</li>
+ </ul>`],
+ ["Je rooster (KNMI-wisseldiensten)",`<p>Tik op <b>Agenda</b> → <b>Rooster bewerken</b>, of laat DOT het uit je agenda overnemen. Kleuren: <i>Vroeg, Dag, Laat, Nacht, Stand-by, Vrij</i>. Een nachtdienst loopt tot de volgende ochtend; die dag krijgt een <b>H</b> (herstel): geen zware training.</p>
+   <p><b>Stand-by</b>: je kunt opgeroepen worden voor een vroege, late of nachtdienst. Word je opgeroepen, tik dan op de stand-bykaart op het startscherm en kies welke dienst. DOT plant op stand-bydagen alleen iets korts.</p>`],
+ ["Het startscherm",`<ul>
+   <li><b>Vandaag</b> — je training met tijd, <i>Naar je training</i>, <i>Dag overslaan</i> (met reden) en <i>Verplaatsen</i>.</li>
+   <li><b>Tegels</b> — Vasten, Bedtijd, Herstel, Stappen. Tik erop om in te vullen.</li>
+   <li><b>Komende 7 dagen</b> — per dag training, tijd en dienst. Tik op een dag voor details, tijd plannen en je trainingsvenster.</li>
+   <li><b>Jouw training</b> — je programma (1–8), Eten, Opbouwplan, Buikspieren, Cardio, Weekrapport en Agenda.</li>
+ </ul>`],
+ ["Vasten 16:8","Eetvenster 12:00–20:00. De ring laat zien hoe ver je bent; je krijgt meldingen bij begin en einde. Aanpassen: Eten → <i>Meldingen en vasttijden</i>."],
+ ["Metingen","Eén keer per week, zelfde moment (ochtend, nuchter, na het toilet): gewicht en buikomtrek. Stuur DOT een screenshot van je weegschaal of tik op Eten → <i>+ Meting</i>. DOT stuurt op weekgemiddelden, niet op één dag."],
+ ["Blessures — de regels",`<ul><li>Pijn tot 3/10 die binnen 24 uur weg is: oké.</li><li>Erger, of vocht in je knie: volgende keer lichter of minder diep, en meld het.</li><li>Pees in hand/onderarm: neutrale grip, geen zware grip-oefeningen; DOT vervangt oefeningen tijdelijk via <i>Ergens last van?</i>.</li></ul>`],
+ ["Meldingen aanzetten","Eten → <i>Meldingen en vasttijden</i> → meldingen aan. Zonder meldingen mis je de bedtijd-, vasten- en avondvraag-seintjes. Op je Fold: zet de app op het startscherm (Toevoegen aan startscherm)."],
+ ["Als iets niet klopt","Zie je een oude versie: sluit de app twee keer helemaal en open opnieuw. Klopt een getal niet: vertel het DOT, die kan maaltijden en metingen corrigeren. Back-up: onderaan het startscherm."],
+];
+function renderGuide(a){
+  a.appendChild(el("div","guidehead",`<span class="eyebrow">Handleiding</span><h2>Zo werkt Muscle Screamer</h2><p>Kort: jij vult in wat alleen jij weet, DOT doet de rest en spreekt jou zelf aan.</p>`));
+  GUIDE.forEach(([t,b],i)=>{const d=el("details","guidebox");if(i<3)d.open=true;d.innerHTML=`<summary><span class="g-n">${i+1}</span>${esc(t)}</summary><div class="prose">${b.startsWith("<")?b:"<p>"+b+"</p>"}</div>`;a.appendChild(d)});
+}
 /* ---------- weekstrook + agenda ---------- */
 const SHIFT_SHORT={vroeg:"V",dag:"D",laat:"L",nacht:"N",standby:"S",vrij:"vrij"};
 function afterNight(ds){const p=shiftOn(dstr(addDays(pdate(ds),-1)));return !!(p&&p.type==="nacht")}
@@ -3398,7 +3457,7 @@ const hmToMin=t=>{const [h,m]=String(t).split(":").map(Number);return h*60+m};
 const minToHm=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")};
 function eveningKey(){const d=new Date();if(d.getHours()<5)d.setDate(d.getDate()-1);return dstr(d)}
 function sleepPlan(ds){return (S.sleep.plans||{})[ds]||null}
-function bedFor(ds){const p=sleepPlan(ds);if(!p)return null;
+function bedFor(ds){const p=sleepPlan(ds);if(!p||p.noAlarm||!p.wake)return null;
   const wake=pdate(ds);wake.setDate(wake.getDate()+1);const [h,m]=p.wake.split(":").map(Number);wake.setHours(h,m,0,0);
   const bed=new Date(wake.getTime()-Math.round((S.sleep.needH||8)*60)*60000);return {bed,wake,bedHm:minToHm(bed.getHours()*60+bed.getMinutes())}}
 function suggestWake(ds){
@@ -3409,11 +3468,12 @@ function suggestWake(ds){
 }
 function setWake(ds,wake){
   S.sleep.plans=S.sleep.plans||{};
-  if(wake)S.sleep.plans[ds]={wake,by:"jij",ts:Date.now()};else delete S.sleep.plans[ds];
+  if(wake==="noalarm")S.sleep.plans[ds]={noAlarm:true,by:"jij",ts:Date.now()};
+  else if(wake)S.sleep.plans[ds]={wake,by:"jij",ts:Date.now()};else delete S.sleep.plans[ds];
   S.sleep.pending=S.sleep.pending||{};S.sleep.pending[ds]=wake||null;save();if(linked())setTimeout(syncFood,200);
 }
 function openSleep(ds){
-  const sg=suggestWake(ds),cur=sleepPlan(ds);const st={wake:cur?cur.wake:sg.wake};
+  const sg=suggestWake(ds),cur=sleepPlan(ds);const st={wake:cur&&cur.wake?cur.wake:sg.wake};
   openSheet((inr,redraw)=>{
     inr.appendChild(el("div","eyebrow","Nachtrust"));
     inr.appendChild(el("h2",null,"Hoe laat moet je morgen op?"));
@@ -3427,11 +3487,13 @@ function openSleep(ds){
     const upd=()=>{if(!st.wake){res.innerHTML="";return}const bm=hmToMin(st.wake)-Math.round((S.sleep.needH||8)*60);
       res.innerHTML=`<span class="eyebrow">Naar bed om</span><b>${minToHm(bm)}</b><small>Om ${minToHm(bm-30)} krijg je een seintje om af te bouwen.</small>`};upd();
     const b=el("button","btn","Zet mijn bedtijd");b.style.marginTop="12px";b.onclick=()=>{if(!st.wake){toast("Kies een tijd.");return}setWake(ds,st.wake);closeSheet();render();toast("Bedtijd gezet: "+bedFor(ds).bedHm+".")};inr.appendChild(b);
-    if(cur){const d=el("button","btn ghost","Geen wekker morgen");d.style.marginTop="8px";d.onclick=()=>{setWake(ds,null);closeSheet();render()};inr.appendChild(d)}
+    {const d=el("button","btn ghost","Geen wekker nodig — uitslapen");d.style.marginTop="8px";d.onclick=()=>{setWake(ds,"noalarm");closeSheet();render();toast("Genoteerd: morgen geen wekker. Geen bedtijdmeldingen vannacht.")};inr.appendChild(d)}
+    if(cur){const d=el("button","linkbtn","Wissen");d.style.marginTop="8px";d.onclick=()=>{setWake(ds,null);closeSheet();render()};inr.appendChild(d)}
   });
 }
 function sleepCard(){
   const now=new Date(),h=now.getHours(),ds=eveningKey(),bf=bedFor(ds);
+  if(sleepPlan(ds)&&sleepPlan(ds).noAlarm)return null;
   if(!bf&&!(h>=17||h<3))return null;
   const c=el("button","sleepcard");
   if(!bf){c.innerHTML=`<span class="sl-moon"></span><span><b>Hoe laat moet je morgen op?</b><small>Dan zegt de app wanneer je naar bed moet</small></span><em>Invullen</em>`;}
@@ -3444,7 +3506,7 @@ function sleepCard(){
 }
 async function syncSleep(){
   const pend=S.sleep.pending||{};
-  for(const ds of Object.keys(pend)){await api("/api/sleep",{method:"POST",body:{date:ds,wake:pend[ds]}});delete pend[ds]}
+  for(const ds of Object.keys(pend)){await api("/api/sleep",{method:"POST",body:pend[ds]==="noalarm"?{date:ds,noAlarm:true}:{date:ds,wake:pend[ds]}});delete pend[ds]}
   if(S.sleep.pendingNeed){await api("/api/sleep",{method:"POST",body:{needH:S.sleep.needH}});S.sleep.pendingNeed=false}
   const r=await api("/api/sleep");const sig=JSON.stringify([S.sleep.plans,S.sleep.needH]);
   S.sleep.plans=r.plans||{};S.sleep.needH=r.needH||8;

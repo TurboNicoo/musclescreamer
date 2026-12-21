@@ -186,7 +186,7 @@ async function sleepMessages(env, lp) {
   const nowAbs = dayNum(lp.date) * 1440 + lp.min;
   const out = [];
   for (const d of [lp.date, numDay(dayNum(lp.date) - 1)]) {
-    const p = sl.plans[d]; if (!p) continue;
+    const p = sl.plans[d]; if (!p || p.noAlarm || !p.wake) continue;
     const b = bedtime(p, sl.needH, d);
     if (nowAbs >= b.bedAbs - 30 && nowAbs < b.bedAbs - 25) out.push([`slaap30:${d}`, { title: "Over 30 minuten naar bed 🌙", body: `Schermen weg, licht dimmen. Bed om ${b.bed}, wekker ${p.wake} = ${sl.needH} uur slaap.`, tag: "sleep", url: "./index.html" }]);
     if (nowAbs >= b.bedAbs && nowAbs < b.bedAbs + 5) out.push([`slaap:${d}`, { title: "Tijd om te slapen", body: `Je wekker staat op ${p.wake}. Herstel is waar je spieren groeien. Welterusten.`, tag: "sleep", url: "./index.html" }]);
@@ -233,7 +233,7 @@ const TOOLS = [
   {
     name: "set_wake_time", title: "Wektijd en bedtijd",
     description: "Zet de wektijd voor de ochtend na 'night_of' (standaard: vannacht). De app rekent de bedtijd uit (wektijd min slaapbehoefte) en stuurt 30 min vooraf en op bedtijd een melding. Ook: sleep_need_hours (standaard 8) en ask_time (wanneer de app 's avonds vraagt hoe laat hij op moet). Leid de wektijd af uit zijn dienst van morgen als je die kent.",
-    inputSchema: { type: "object", properties: { wake: { type: "string", description: "HH:MM" }, night_of: { type: "string", description: "YYYY-MM-DD van de avond; weglaten = vandaag" }, sleep_need_hours: { type: "number" }, ask_time: { type: "string" } } },
+    inputSchema: { type: "object", properties: { wake: { type: "string", description: "HH:MM" }, no_alarm: { type: "boolean", description: "true = morgen geen wekker nodig (uitslapen); geen bedtijdmeldingen en geen avondvraag" }, night_of: { type: "string", description: "YYYY-MM-DD van de avond; weglaten = vandaag" }, sleep_need_hours: { type: "number" }, ask_time: { type: "string" } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
@@ -722,7 +722,7 @@ async function daySummary(env, state, date) {
     measurement: meas,
     recovery: well || "geen herstelcheck ingevuld",
     foodLogComplete: fdone,
-    sleepPlanTonight: await (async () => { const sl = await sleepGet(env); const p = sl.plans[date]; if (!p) return "geen wektijd voor morgen ingevuld"; const b = bedtime(p, sl.needH, date); return { wake: p.wake, wakeDate: b.wakeDate, bedtime: b.bed, sleepNeedHours: p.needH || sl.needH, by: p.by }; })(),
+    sleepPlanTonight: await (async () => { const sl = await sleepGet(env); const p = sl.plans[date]; if (!p) return "wektijd onbekend — nog niet ingevuld (niet hetzelfde als geen wekker)"; if (p.noAlarm) return { noAlarm: true, note: "bewust geen wekker nodig (uitslapen)", by: p.by }; const b = bedtime(p, sl.needH, date); return { wake: p.wake, wakeDate: b.wakeDate, bedtime: b.bed, sleepNeedHours: p.needH || sl.needH, by: p.by }; })(),
     plannedTrainingTime: (await slotsGet(env))[date] || null,
     workShift: sch.shifts[date] ? shiftFull(date, sch.shifts[date]) : "geen dienst ingevuld", shiftsAround: shiftsAround(sch, date, 1, 2), sleepWindow: (sch.sleepDays && sch.sleepDays[date]) || sch.sleep,
     eaten: { kcal: Math.round(t.kcal), protein_g: t.p, carbs_g: t.c, fat_g: t.f, meals: food.map((f) => ({ id: f.id, time: f.time, name: f.name, kcal: f.kcal, protein_g: f.p })) },
@@ -888,6 +888,9 @@ async function callTool(env, name, args) {
       const date = args.night_of ? dateArg(args.night_of) : localParts(tz).date;
       sl.plans[date] = { wake: args.wake.padStart(5, "0"), by: "DOT", ts: Date.now() };
       b = bedtime(sl.plans[date], sl.needH, date);
+    } else if (args.no_alarm) {
+      const date = args.night_of ? dateArg(args.night_of) : localParts(tz).date;
+      sl.plans[date] = { noAlarm: true, by: "DOT", ts: Date.now() };
     }
     for (const d of Object.keys(sl.plans)) if (d < numDay(dayNum(localParts(tz).date) - 30)) delete sl.plans[d];
     await putJSON(env, "sleep", sl);
@@ -1170,7 +1173,7 @@ async function handleApi(req, env, url) {
     const sl = await sleepGet(env);
     if (b.needH != null) { const n = Number(b.needH); if (n >= 6 && n <= 10) sl.needH = Math.round(n * 10) / 10; }
     if (b.ask && /^\d{2}:\d{2}$/.test(b.ask)) sl.ask = b.ask;
-    if (b.date && /^\d{4}-\d{2}-\d{2}$/.test(b.date)) { if (b.wake && /^\d{2}:\d{2}$/.test(b.wake)) sl.plans[b.date] = { wake: b.wake, by: "jij", ts: Date.now() }; else delete sl.plans[b.date]; }
+    if (b.date && /^\d{4}-\d{2}-\d{2}$/.test(b.date)) { if (b.wake && /^\d{2}:\d{2}$/.test(b.wake)) sl.plans[b.date] = { wake: b.wake, by: "jij", ts: Date.now() }; else if (b.noAlarm) sl.plans[b.date] = { noAlarm: true, by: "jij", ts: Date.now() }; else delete sl.plans[b.date]; }
     await putJSON(env, "sleep", sl);
     return json(sl);
   }
