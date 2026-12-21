@@ -232,11 +232,12 @@ const TOOLS = [
   },
   {
     name: "set_work_schedule", title: "Werkrooster en slaapvenster",
-    description: "Leg wisseldiensten vast (per datum: vroeg, dag, laat, nacht of vrij, met optionele start/eind HH:MM; type 'wissen' haalt een dag weg) en/of het gewone slaapvenster. Alleen diensttijden, geen agenda-details. Gebruik het rooster om training, eetvenster en herinneringen te plannen.",
+    description: "Leg wisseldiensten vast (per datum: vroeg, dag, laat, nacht, standby of vrij; confirmed=false voor onbevestigde diensten; met optionele start/eind HH:MM; type 'wissen' haalt een dag weg) en/of het gewone slaapvenster. Alleen diensttijden, geen agenda-details. Gebruik het rooster om training, eetvenster en herinneringen te plannen.",
     inputSchema: {
       type: "object",
       properties: {
-        shifts: { type: "array", items: { type: "object", properties: { date: { type: "string" }, type: { type: "string", enum: ["vroeg", "dag", "laat", "nacht", "vrij", "wissen"] }, start: { type: "string" }, end: { type: "string" } }, required: ["date", "type"] } },
+        shifts: { type: "array", items: { type: "object", properties: { date: { type: "string" }, type: { type: "string", enum: ["vroeg", "dag", "laat", "nacht", "standby", "vrij", "wissen"] }, start: { type: "string" }, end: { type: "string" }, confirmed: { type: "boolean", description: "false = nog niet bevestigd in het rooster" } }, required: ["date", "type"] } },
+        sleep_windows: { type: "array", description: "Afwijkend slaapvenster per datum, bv. overdag slapen na een nachtdienst (from 08:00, to 14:00). clear=true haalt het weg.", items: { type: "object", properties: { date: { type: "string" }, from: { type: "string" }, to: { type: "string" }, clear: { type: "boolean" } }, required: ["date"] } },
         sleep_window: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } } },
       },
     },
@@ -508,12 +509,13 @@ function cleanWellness(e) {
   return o;
 }
 /* ---------- werkrooster (wisseldiensten) en slaapvenster ---------- */
-const SHIFT_TYPES = ["vroeg", "dag", "laat", "nacht", "vrij"];
+const SHIFT_TYPES = ["vroeg", "dag", "laat", "nacht", "standby", "vrij"];
 async function scheduleGet(env) { return getJSON(env, "schedule", { sleep: null, shifts: {} }); }
 function cleanShift(x) {
   const type = String(x.type || "").toLowerCase();
-  if (!SHIFT_TYPES.includes(type)) throw new Error("diensttype moet vroeg, dag, laat, nacht of vrij zijn");
+  if (!SHIFT_TYPES.includes(type)) throw new Error("diensttype moet vroeg, dag, laat, nacht, standby of vrij zijn");
   const o = { type };
+  if (x.confirmed === false) o.unconfirmed = true;
   for (const k of ["start", "end"]) if (x[k]) { if (!/^\d{1,2}:\d{2}$/.test(x[k])) throw new Error(k + " als HH:MM"); o[k] = x[k].padStart(5, "0"); }
   return o;
 }
@@ -585,7 +587,7 @@ async function daySummary(env, state, date) {
     recovery: well || "geen herstelcheck ingevuld",
     foodLogComplete: fdone,
     sleepPlanTonight: await (async () => { const sl = await sleepGet(env); const p = sl.plans[date]; if (!p) return "geen wektijd voor morgen ingevuld"; const b = bedtime(p, sl.needH, date); return { wake: p.wake, wakeDate: b.wakeDate, bedtime: b.bed, sleepNeedHours: p.needH || sl.needH, by: p.by }; })(),
-    workShift: sch.shifts[date] || "geen dienst ingevuld", shiftsAround: shiftsAround(sch, date, 1, 2), sleepWindow: sch.sleep,
+    workShift: sch.shifts[date] || "geen dienst ingevuld", shiftsAround: shiftsAround(sch, date, 1, 2), sleepWindow: (sch.sleepDays && sch.sleepDays[date]) || sch.sleep,
     eaten: { kcal: Math.round(t.kcal), protein_g: t.p, carbs_g: t.c, fat_g: t.f, meals: food.map((f) => ({ id: f.id, time: f.time, name: f.name, kcal: f.kcal, protein_g: f.p })) },
     remaining: tg ? { kcal: tg.kcal - Math.round(t.kcal), protein_g: r1(tg.protein_g - t.p), carbs_g: tg.carbs_g != null ? r1(tg.carbs_g - t.c) : undefined, fat_g: tg.fat_g != null ? r1(tg.fat_g - t.f) : undefined }
       : en ? { kcal: en.target - Math.round(t.kcal), protein_g: r1(en.protein - t.p) } : null,
@@ -703,9 +705,17 @@ async function callTool(env, name, args) {
       if (x.type === "wissen" || x.clear) delete sch.shifts[ds]; else sch.shifts[ds] = { ...cleanShift(x), by: "DOT" };
       n++;
     }
+    sch.sleepDays = sch.sleepDays || {};
+    for (const x of Array.isArray(args.sleep_windows) ? args.sleep_windows.slice(0, 62) : []) {
+      const ds = dateArg(x.date);
+      if (x.clear) { delete sch.sleepDays[ds]; n++; continue; }
+      if (!/^\d{1,2}:\d{2}$/.test(x.from || "") || !/^\d{1,2}:\d{2}$/.test(x.to || "")) throw new Error("sleep_windows: from/to als HH:MM");
+      sch.sleepDays[ds] = { from: x.from.padStart(5, "0"), to: x.to.padStart(5, "0"), by: "DOT" }; n++;
+    }
     if (!n && !args.sleep_window) throw new Error("niets opgegeven");
     const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
     for (const d of Object.keys(sch.shifts)) if (d < cutoff) delete sch.shifts[d];
+    for (const d of Object.keys(sch.sleepDays)) if (d < cutoff) delete sch.sleepDays[d];
     sch.ts = Date.now();
     await putJSON(env, "schedule", sch);
     return { text: `Rooster bijgewerkt (${n} dag${n === 1 ? "" : "en"}${args.sleep_window ? ", slaapvenster" : ""}). De app toont het bij de planning.`, data: sch };
@@ -728,7 +738,7 @@ async function callTool(env, name, args) {
   if (name === "get_work_schedule") {
     const sch = await scheduleGet(env);
     const today = localParts(tz).date;
-    const out = { sleepWindow: sch.sleep, shifts: shiftsAround(sch, today, 7, 28) };
+    const out = { sleepWindow: sch.sleep, shifts: shiftsAround(sch, today, 7, 28), sleepWindowsPerDay: sch.sleepDays || {} };
     return { text: JSON.stringify(out), data: out };
   }
   if (name === "adjust_session") {

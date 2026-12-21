@@ -372,13 +372,14 @@
   .shchip{display:inline-block;font-style:normal;font-family:"IBM Plex Mono";font-size:10.5px;letter-spacing:.02em;padding:2px 7px;border-radius:999px;margin-left:8px;vertical-align:1px;
     background:var(--surface-2);color:var(--muted);text-transform:none}
   .pt .shchip{margin:2px 0 0;display:inline-block}
-  .sh-vroeg{--sc:#D3A84E}.sh-dag{--sc:#7FA8C9}.sh-laat{--sc:#B18AD8}.sh-nacht{--sc:#6C7BD9}.sh-vrij{--sc:#7DB894}
+  .sh-vroeg{--sc:#D3A84E}.sh-dag{--sc:#7FA8C9}.sh-laat{--sc:#B18AD8}.sh-nacht{--sc:#6C7BD9}.sh-standby{--sc:#C98F6B}.sh-vrij{--sc:#7DB894}
   .shchip[class*="sh-"]{background:color-mix(in srgb,var(--sc) 18%,transparent);color:color-mix(in srgb,var(--sc) 80%,var(--ink))}
+  .shchip.unconf{border:1px dashed color-mix(in srgb,var(--sc) 60%,transparent);background:none}
   .shiftlist{display:flex;flex-direction:column;gap:6px;margin:10px 0}
   .shiftrow{display:grid;grid-template-columns:44px 1fr;gap:8px;align-items:center}.shiftrow.wkstart{margin-top:8px}
   .shiftrow .sd{font-family:"IBM Plex Mono";font-size:12px;font-weight:600}.shiftrow .sd small{display:block;color:var(--faint);font-weight:400;font-size:10.5px}
   .shiftrow.isnow .sd{color:var(--amber)}
-  .shbtns{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+  .shbtns{display:grid;grid-template-columns:repeat(6,1fr);gap:3px}.shb.sh-standby{font-size:10px;letter-spacing:-.02em}
   .shb{font:inherit;font-size:11.5px;padding:8px 0;border-radius:9px;border:1px solid var(--hairline);background:var(--surface);color:var(--muted);cursor:pointer}
   .shb.on{background:color-mix(in srgb,var(--sc) 22%,var(--surface));border-color:color-mix(in srgb,var(--sc) 60%,transparent);color:var(--ink);font-weight:600;box-shadow:inset 0 1px 0 var(--hl),0 2px 8px -3px var(--sc)}
   .shdefs{margin-top:8px;font-size:13px}.shdefs summary{cursor:pointer;color:var(--amber);font-weight:600;padding:6px 0}
@@ -400,6 +401,9 @@
   .sl-moon::after{content:"";position:absolute;width:30px;height:30px;border-radius:50%;left:9px;top:-4px;background:#22244A}
   .sleepcard.soon,.sleepcard.now{animation:slpulse 3s ease-in-out infinite}
   @keyframes slpulse{50%{box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 4px rgba(140,155,255,.18),0 14px 30px -12px rgba(40,40,120,.55)}}
+  .daysleep{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:center;padding:12px 14px;border-radius:16px;color:#ECEAF6;
+    background:linear-gradient(135deg,#2B2E5E,#16172E);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+  .daysleep b{display:block;font-size:14px}.daysleep small{display:block;color:#B9BCE0;font-size:12.5px}
   .waketime{display:flex;justify-content:center;margin:14px 0}
   .waketime input{font-family:"Archivo";font-size:44px;font-weight:700;text-align:center;padding:6px 14px;border-radius:16px;border:1px solid var(--hairline);background:var(--surface-2);color:var(--ink)}
   :root[data-theme="dark"] input[type=time]{color-scheme:dark}
@@ -2785,6 +2789,7 @@ function todaySection(){
   if(S.fast.on){const fc=fastCard(false);fc.onclick=()=>go({name:"food"});fc.style.cursor="pointer";box.appendChild(fc)}
   const kr=pendingKneeRun();if(kr)box.appendChild(kneeBox(kr,"Kniecheck"));
   box.appendChild(complaintsBanner());
+  {const sd=(S.schedule.sleepDays||{})[todayKey()];if(sd)box.appendChild(el("div","daysleep",`<span class="sl-moon"></span><span><b>Slapen overdag ${esc(sd.from)}–${esc(sd.to)}</b><small>Na je nachtdienst: verduisteren, telefoon stil. Training pas daarna, licht.</small></span>`));}
   {const sc=sleepCard();if(sc)box.appendChild(sc);}
   box.appendChild(wellnessCard());
   const now=new Date(),pl=planForDate(now);
@@ -3092,11 +3097,11 @@ async function syncSleep(){
 }
 
 /* ---------- werkrooster (wisseldiensten) ---------- */
-const SHIFT_LABEL={vroeg:"Vroeg",dag:"Dag",laat:"Laat",nacht:"Nacht",vrij:"Vrij"};
+const SHIFT_LABEL={vroeg:"Vroeg",dag:"Dag",laat:"Laat",nacht:"Nacht",standby:"Stand-by",vrij:"Vrij"};
 const SHIFT_DEF={vroeg:["07:00","15:00"],dag:["08:30","17:00"],laat:["15:00","23:00"],nacht:["23:00","07:00"]};
 function shiftOn(ds){return (S.schedule.shifts||{})[ds]||null}
 function shiftTimes(t){const d=Object.assign({},SHIFT_DEF,S.schedule.defaults||{});return d[t]||null}
-function shiftChip(ds){const sh=shiftOn(ds);if(!sh)return "";return `<em class="shchip sh-${sh.type}">${esc(SHIFT_LABEL[sh.type]||sh.type)}${sh.start?" "+sh.start+"–"+sh.end:""}</em>`}
+function shiftChip(ds){const sh=shiftOn(ds);if(!sh)return "";return `<em class="shchip sh-${sh.type}${sh.unconfirmed?" unconf":""}">${esc(SHIFT_LABEL[sh.type]||sh.type)}${sh.start?" "+sh.start+"–"+sh.end:""}${sh.unconfirmed?" ?":""}</em>`}
 function setShift(ds,type){
   if(!type)delete S.schedule.shifts[ds];else{const tm=shiftTimes(type);S.schedule.shifts[ds]=Object.assign({type},tm?{start:tm[0],end:tm[1]}:{})}
   S.schedPending.shifts[ds]=S.schedule.shifts[ds]||null;save();
@@ -3112,7 +3117,7 @@ function openSchedule(){
       const r=el("div","shiftrow"+(i===0?" isnow":"")+((d.getDay()+6)%7===0&&i?" wkstart":""));
       r.appendChild(el("span","sd",`${esc(DOW_NL[(d.getDay()+6)%7].slice(0,2))}<small>${d.getDate()}/${d.getMonth()+1}</small>`));
       const g=el("div","shbtns");
-      ["vroeg","dag","laat","nacht","vrij"].forEach(t=>{const b=el("button","shb sh-"+t+(sh&&sh.type===t?" on":""),SHIFT_LABEL[t]);b.onclick=()=>{setShift(ds,sh&&sh.type===t?null:t);redraw()};g.appendChild(b)});
+      ["vroeg","dag","laat","nacht","standby","vrij"].forEach(t=>{const b=el("button","shb sh-"+t+(sh&&sh.type===t?" on":""),SHIFT_LABEL[t]);b.onclick=()=>{setShift(ds,sh&&sh.type===t?null:t);redraw()};g.appendChild(b)});
       r.appendChild(g);list.appendChild(r)}
     inr.appendChild(list);
     const dt=el("details","shdefs");dt.innerHTML="<summary>Diensttijden en slaapvenster</summary>";
@@ -3132,7 +3137,7 @@ async function syncSchedule(){
   }
   const r=await api("/api/schedule");
   const sig=JSON.stringify([S.schedule.shifts,S.schedule.sleep]);
-  S.schedule.shifts=r.shifts||{};S.schedule.sleep=r.sleep||null;
+  S.schedule.shifts=r.shifts||{};S.schedule.sleep=r.sleep||null;S.schedule.sleepDays=r.sleepDays||{};
   return sig!==JSON.stringify([S.schedule.shifts,S.schedule.sleep]);
 }
 
