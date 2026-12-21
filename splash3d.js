@@ -28,7 +28,7 @@ function build() {
   const toV = ([x, y]) => new THREE.Vector2((x - cx) / S, -(y - cy) / S);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
-  const size = 132;
+  const size = 200;
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2.5));
   renderer.setSize(size, size);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -80,8 +80,8 @@ function build() {
   const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
   function frame(now) {
     if (!host.isConnected || !host.getClientRects().length) { renderer.dispose(); pmrem.dispose(); return; }
-    frame.n = (frame.n || 0) + 1; host.dataset.frames = frame.n;
     const t = (now - t0) / 1000;
+    if (!frame.done && t > 2.7) { frame.done = 1; dispatchEvent(new Event("ms-splash-done")); }
     const cyc = 4.2, spin = 2.6; const k = t % cyc;
     const turns = Math.floor(t / cyc);
     coin.rotation.y = reduce ? 0.35 : (turns + (k < spin ? ease(k / spin) : 1)) * Math.PI * 2 + 0.35;

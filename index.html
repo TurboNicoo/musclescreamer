@@ -636,6 +636,65 @@
   .availbox .linkbtn{align-self:flex-start;margin:0;padding:2px 0}
   .av-links{display:flex;gap:16px}
   .painarea{margin-top:6px}
+
+  /* ---------- opstartscherm zonder knop ---------- */
+  .splash{align-items:center}
+  .splash .splashname{top:50%;transform:translate(-50%,-58%);gap:16px;font-size:14px}
+  .splash .smark3d.gl{width:200px;height:200px;margin:0}
+  .splash .sm-gl{width:200px!important;height:200px!important}
+  .splash::before{content:"";position:absolute;inset:0;z-index:1;background:radial-gradient(60% 40% at 50% 46%,rgba(120,80,170,.28),transparent 70%);pointer-events:none}
+  .splash.hide{opacity:0;transform:scale(1.06);transition:opacity .6s ease,transform .6s ease}
+  .splashload{position:absolute;z-index:1;left:50%;bottom:calc(env(safe-area-inset-bottom) + 64px);width:120px;height:3px;margin-left:-60px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
+  .splashload i{display:block;height:100%;width:0;background:linear-gradient(90deg,#B48AE0,#F3DDA6);border-radius:3px;animation:sload 3s cubic-bezier(.4,0,.2,1) forwards}
+  @keyframes sload{to{width:100%}}
+
+  /* ---------- 3D-tegels ---------- */
+  .tiles,.t-prog{perspective:900px}
+  .tile,.weekstrip,.todaycard{--rx:0deg;--ry:0deg;--mx:50%;--my:0%;
+    transform:perspective(800px) rotateX(calc(var(--rx) + var(--gy,0) * -3deg)) rotateY(calc(var(--ry) + var(--gx,0) * 4deg));
+    transition:transform .5s cubic-bezier(.2,.8,.2,1),box-shadow .3s;transform-style:preserve-3d;will-change:transform}
+  .tile.tilting,.weekstrip.tilting,.todaycard.tilting{transition:transform .08s linear}
+  .tile{box-shadow:inset 0 1px 0 var(--hl),inset 0 -2px 0 rgba(0,0,0,.18),0 1px 0 color-mix(in srgb,var(--tc) 30%,transparent),0 10px 22px -8px rgba(0,0,0,.45),var(--depth)}
+  .tile::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    background:radial-gradient(180px 140px at var(--mx) var(--my),rgba(255,255,255,.16),transparent 60%),
+      linear-gradient(160deg,color-mix(in srgb,var(--tc) 13%,transparent),transparent 55%)}
+  .tile::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;border:1px solid transparent;
+    background:linear-gradient(150deg,color-mix(in srgb,var(--tc) 55%,transparent),transparent 40%,transparent 70%,color-mix(in srgb,var(--tc) 25%,transparent)) border-box;
+    -webkit-mask:linear-gradient(#000 0 0) padding-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.7}
+  .tile:active{transform:perspective(800px) rotateX(var(--rx)) rotateY(var(--ry)) translateZ(-14px)}
+  .tile > *{position:relative;transform:translateZ(18px)}
+  .tile .t-ic{position:absolute;transform:translateZ(30px);
+    background:linear-gradient(145deg,color-mix(in srgb,var(--tc) 38%,#fff 6%),color-mix(in srgb,var(--tc) 14%,transparent));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 3px rgba(0,0,0,.25),0 6px 12px -4px color-mix(in srgb,var(--tc) 60%,transparent)}
+  .tile .t-ic svg{filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+  .tile .t-v{text-shadow:0 2px 10px color-mix(in srgb,var(--tc) 35%,transparent)}
+  .tile .t-bar{position:absolute;transform:none}
+  .t-fast .t-ic{background:none;box-shadow:none}
+  .t-food{--tc:var(--amber)} .t-plan{--tc:var(--teal)} .t-abs{--tc:#E39A7C} .t-abs.ok{--tc:var(--good)}
+  .t-cardio{--tc:#E07A9A} .t-report{--tc:#B48AE0} .t-agenda{--tc:#7FB2E8}
+  .t-prog{--tc:var(--amber);width:100%;min-height:150px;padding:16px 16px 14px;border-radius:20px;margin-bottom:10px;cursor:pointer}
+  .t-prog .t-name{font-size:24px;color:var(--ink);margin-top:6px;max-width:80%}
+  .t-prog .t-s{margin-top:4px;max-width:88%}
+  .t-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .t-plates{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--hairline);width:100%}
+  .t-plate{width:30px;height:30px;border-radius:50%;border:1px solid var(--hairline);font:600 12px "IBM Plex Mono";color:var(--muted);cursor:pointer;
+    background:radial-gradient(circle at 35% 30%,var(--surface),var(--surface-2));box-shadow:inset 0 1px 0 var(--hl),0 3px 6px rgba(0,0,0,.25)}
+  .t-plate.done{color:var(--good);border-color:color-mix(in srgb,var(--good) 45%,transparent)}
+  .t-plate.active{color:#1a1420;border-color:transparent;background:radial-gradient(circle at 35% 30%,#F6E3B4,#C9A162);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 4px 12px rgba(211,180,124,.45)}
+  .bklink{display:flex;align-items:center;gap:6px;margin:22px auto 4px;color:var(--muted)}
+  .bklink svg{width:15px;height:15px}
+  #app.enter .tiles > .tile{animation:tilein .7s cubic-bezier(.2,.8,.2,1) both}
+  #app.enter .tiles > .tile:nth-child(2){animation-delay:.06s}#app.enter .tiles > .tile:nth-child(3){animation-delay:.12s}
+  #app.enter .tiles > .tile:nth-child(4){animation-delay:.18s}#app.enter .tiles > .tile:nth-child(5){animation-delay:.24s}#app.enter .tiles > .tile:nth-child(6){animation-delay:.3s}
+  @keyframes tilein{from{opacity:0;transform:perspective(800px) rotateX(28deg) translateY(26px) scale(.94)}to{opacity:1}}
+  @media (prefers-reduced-motion:reduce){.tile,.weekstrip,.todaycard{transform:none!important}}
+
+  .complbtn{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:16px;text-align:left;font:inherit;color:var(--ink);cursor:pointer;
+    border:1px solid var(--hairline);background:var(--surface);background-image:var(--sheen);box-shadow:inset 0 1px 0 var(--hl),var(--depth)}
+  .complbtn b{display:block;font-size:14px}.complbtn small{display:block;font-size:12px;color:var(--muted)}
+  .cb-ic{flex:none;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;color:var(--warn);
+    background:linear-gradient(145deg,color-mix(in srgb,var(--warn) 34%,transparent),color-mix(in srgb,var(--warn) 10%,transparent));box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 5px 10px -4px color-mix(in srgb,var(--warn) 60%,transparent)}
+  .cb-ic svg{width:18px;height:18px}.cb-go{margin-left:auto;font-size:22px;color:var(--faint)}
 </style>
 </head>
 <body>
@@ -647,7 +706,7 @@
 <div class="splash" id="splash">
   <div class="splashname"><span class="smark3d" aria-hidden="true"><span class="sm-coin"><img class="sm-edge" style="transform:translateZ(-1px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-2px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-3px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-4px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-5px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-6px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-7px)" src="logo-mark.svg" alt=""><img class="sm-edge" style="transform:translateZ(-8px)" src="logo-mark.svg" alt=""><img class="sm-face" src="logo-mark.svg" alt=""><span class="sm-sheen"></span></span></span><span><span class="sw1">Muscle</span> <span class="sw2">Screamer</span></span></div>
   <img src="splash.jpg" alt="">
-  <button class="splashbtn" id="splashGo">Let's go</button>
+  <div class="splashload" aria-hidden="true"><i></i></div>
 </div>
 
 <script>
@@ -991,100 +1050,51 @@ function renderStart(a){
   const wVals=DATA.programs.map(p=>p.weeksN||1);
   const wMin=Math.min(...wVals), wMax=Math.max(...wVals);
 
-  a.appendChild(el("div","welcome",
-    `<h1>Welkom terug.</h1><p>Je bent bezig met <b>${esc(active.name)}</b> — kies links een ander programma als je wilt wisselen.</p>`));
   a.appendChild(todaySection());
 
-  const homerow=el("div","homerow");
-  const grail=el("div","proggrail");
-  DATA.programs.forEach((p,i)=>{
-    const done=doneFlags[i], isActive=p.id===activeId;
-    const sz=Math.round(22 + ((p.weeksN||1)-wMin)/Math.max(1,(wMax-wMin))*16);
-    const pl=el("button","plate"+(done?" done":"")+(isActive?" active":""), String(i+1));
-    pl.style.width=sz+"px"; pl.style.height=sz+"px";
-    pl.title=p.name+" · "+p.weeksN+" weken"+(done?" · afgerond":isActive?" · huidig":"");
-    pl.setAttribute("aria-label","Kies "+p.name+" als huidig programma");
-    pl.onclick=()=>{S.activeProg=p.id;save();render()};
-    grail.appendChild(pl);
-  });
-  homerow.appendChild(grail);
-
-  const homemain=el("div","homemain");
+  // programma: brede tegel met programmakeuze
   const hasW=(active.weeks||[]).length>0;
-  let status = !hasW ? "Methode — weken volgen"
+  const status = !hasW ? "Methode — weken volgen"
     : (weekDone(active.id,(active.weeks[active.weeks.length-1]).n) ? "Afgerond" : "Week "+firstOpenWeek(active)+" / "+active.weeksN);
-  const mc=el("button","card maincard");
-  mc.innerHTML=`<span class="rail"></span><div class="go">${ic.chev}</div>
-    <div class="ord">JE HUIDIGE PROGRAMMA</div>
-    <h2>${esc(active.name)}</h2>
-    <div class="sub">${esc(active.focus)}</div>
-    <div class="meta">
-      <span class="chip hot">${active.weeksN} weken</span>
-      <span class="chip">${esc(active.styleTag)}</span>
-      <span class="chip cool">${esc(status)}</span>
-    </div>`;
-  mc.onclick=()=>{
-    S.lastProg=active.id;S.activeProg=active.id;save();
-    if(hasW){const {w,d}=firstOpenDay(active);go({name:"day",pid:active.id,w,d})}
-    else{go({name:"prog",pid:active.id,w:1})}
-  };
-  homemain.appendChild(mc);
-  homerow.appendChild(homemain);
-  a.appendChild(homerow);
+  a.appendChild(el("div","sectlabel",`<h3>Jouw training</h3><span class="eyebrow">${DATA.programs.length} programma's</span>`));
+  const pt=el("div","tile wide t-prog");pt.setAttribute("role","button");pt.tabIndex=0;
+  pt.innerHTML=`<span class="t-ic">${TILE_IC.prog}</span><span class="t-l">Je huidige programma</span><b class="t-v t-name">${esc(active.name)}</b>
+    <small class="t-s">${esc(active.focus)}</small>
+    <span class="t-chips"><span class="chip hot">${active.weeksN} weken</span><span class="chip cool">${esc(status)}</span></span>`;
+  pt.onclick=()=>{S.lastProg=active.id;S.activeProg=active.id;save();
+    if(hasW){const {w,d}=firstOpenDay(active);go({name:"day",pid:active.id,w,d})}else go({name:"prog",pid:active.id,w:1})};
+  const pr=el("div","t-plates");
+  DATA.programs.forEach((p,i)=>{
+    const done=(p.weeks||[]).length>0&&weekDone(p.id,(p.weeks[p.weeks.length-1]).n),isA=p.id===activeId;
+    const b=el("button","t-plate"+(done?" done":"")+(isA?" active":""),String(i+1));
+    b.title=p.name+" · "+p.weeksN+" weken";b.setAttribute("aria-label","Kies "+p.name);
+    b.onclick=e=>{e.stopPropagation();S.activeProg=p.id;save();render()};pr.appendChild(b)});
+  pt.appendChild(pr);
+  a.appendChild(pt);
 
-  const list=el("div","list");
+  // overige onderdelen
   const light=!!active.light;
-  // eten & vasten
+  const g=el("div","tiles");
   const ft=foodTotals(foodOn(todayKey())),fen=energyOn(todayKey());
-  const fcard=el("button","card food");
-  fcard.innerHTML=`<span class="rail"></span><div class="go">${ic.chev}</div>
-    <div class="ord">ELKE DAG</div><h2>Eten & vasten</h2>
-    <div class="sub">16:8-teller, wat je eet (ook via DOT) en wat je verbruikt</div>
-    <div class="meta"><span class="chip hot">${Math.round(ft.kcal)}${fen?" / "+fen.target:""} kcal vandaag</span>${fen?`<span class="chip">${Math.round(ft.p)} / ${fen.protein} g eiwit</span>`:`<span class="chip">profiel nog invullen</span>`}</div>`;
-  fcard.onclick=()=>go({name:"food"});
-  list.appendChild(fcard);
-  // opbouwplan
+  g.appendChild(tile("t-food",TILE_IC.food,"Eten",Math.round(ft.kcal)+"<small> kcal</small>",fen?"doel "+fen.target+" · "+Math.round(ft.p)+"/"+fen.protein+" g eiwit":"profiel nog invullen",()=>go({name:"food"}),
+    fen?`<span class="t-bar"><i style="width:${Math.min(100,Math.round(ft.kcal/fen.target*100))}%"></i></span>`:""));
   const pw=planWeek(new Date());
-  const pcard=el("button","card plancard");
-  pcard.innerHTML=`<span class="rail"></span><div class="go">${ic.chev}</div>
-    <div class="ord">OPBOUWPLAN${pw>0?" · WEEK "+pw:""}</div><h2>Kracht, hardlopen & fietsen</h2>
-    <div class="sub">Rustig opbouwen naar 10 km en 10.000 stappen — je knie bepaalt het tempo</div>
-    <div class="meta"><span class="chip cool">Hardlopen stap ${(S.run.level||0)+1}/${RUN_LEVELS.length}</span><span class="chip">${stepsTarget(pw).toLocaleString("nl-NL")} stappen/dag</span></div>`;
-  pcard.onclick=()=>go({name:"plan"});
-  list.appendChild(pcard);
-  // buikspieren card
+  g.appendChild(tile("t-plan",TILE_IC.plan,"Opbouwplan",pw>0?"Week "+pw:"Start","hardlopen stap "+((S.run.level||0)+1)+"/"+RUN_LEVELS.length,()=>go({name:"plan"})));
   const abP=abProgress();
-  const ab=el("button","card abs");
-  ab.innerHTML=`<span class="rail"></span><div class="go">${ic.chev}</div>
-    <div class="ord">${light?"OPTIONEEL TIJDENS DE OPBOUW":"ELKE DAG · APART"}</div><h2>Buikspieren-kwartier</h2>
-    <div class="sub">${light?"Je romp traint al mee in de fullbody-dagen; dit blok is extra":"Vast dagelijks blok van circa 15 minuten voor harde buikspiergroei"}</div>
-    <div class="meta"><span class="chip ${abP.complete?"cool":"hot"}">${abP.complete?"Vandaag compleet":abP.done+"/"+abP.total+" gedaan vandaag"}</span></div>`;
-  ab.onclick=()=>go({name:"abs"});
-  list.appendChild(ab);
-  // cardio card
-  const cc=el("button","card cardio");
-  const cnt=cardioThisWeek();
-  cc.innerHTML=`<span class="rail"></span><div class="go">${ic.chev}</div>
-    <div class="ord">${light?"VOOR LATER · NA DE OPBOUW":"DAGELIJKS · APART"}</div><h2>Ochtend-cardio</h2>
-    <div class="sub">${light?"Tijdens de opbouw volg je het Opbouwplan. Hier log je ook losse cardio.":"Nuchtere zone 2 + 2× intervallen — vetverlies en cardiovasculaire gezondheid"}</div>
-    <div class="meta"><span class="chip cool">${cnt} sessies deze week</span><span class="chip">${allCardioEntries().length} totaal gelogd</span></div>`;
-  cc.onclick=()=>go({name:"cardio"});
-  list.appendChild(cc);
-  // weekrapport card
+  g.appendChild(tile("t-abs"+(abP.complete?" ok":""),TILE_IC.abs,"Buikspieren",abP.done+"<small>/"+abP.total+"</small>",abP.complete?"vandaag compleet":"± 15 min"+(light?" · optioneel":""),()=>go({name:"abs"}),
+    `<span class="t-bar"><i style="width:${abP.total?Math.round(abP.done/abP.total*100):0}%"></i></span>`));
+  g.appendChild(tile("t-cardio",TILE_IC.cardio,"Cardio",cardioThisWeek()+"<small>× week</small>",allCardioEntries().length+" sessies gelogd",()=>go({name:"cardio"})));
   const wr=weekStats(0);
-  const rc=el("button","card report");
-  rc.innerHTML=`<span class="rail"></span><div class="go">${ic.chev}</div>
-    <div class="ord">RAPPORT</div><h2>Weekrapport</h2>
-    <div class="sub">Je progressie per week — trainingen, volume, zwaardere sets, cardio</div>
-    <div class="meta"><span class="chip cool">${wr.workouts} trainingen deze week</span><span class="chip">${wr.prs} vooruitgang</span></div>`;
-  rc.onclick=()=>go({name:"report"});
-  list.appendChild(rc);
-  a.appendChild(list);
-  const bkBtn=el("button","btn ghost small",`${ic.backup} Back-up beheren`);
-  bkBtn.style.marginTop="18px";
+  g.appendChild(tile("t-report",TILE_IC.report,"Weekrapport",wr.workouts+"<small> trainingen</small>",wr.prs+"× vooruitgang deze week",()=>go({name:"report"})));
+  {let nx=null;for(let k=0;k<14&&!nx;k++){const d=addDays(new Date(),k),ds=dstr(d),pl=planForDate(d);if(pl.type!=="rest"&&pl.type!=="pre"&&!S.planSkip[ds])nx={d,ds,pl}}
+   g.appendChild(tile("t-agenda",TILE_IC.agenda,"Agenda",nx?esc(DOW_NL[(nx.d.getDay()+6)%7].slice(0,2))+" "+nx.d.getDate():"—",nx?esc(nx.pl.title)+(slotOn(nx.ds)?" · "+slotOn(nx.ds).start:""):"niets gepland",()=>go({name:"agenda"})));}
+  a.appendChild(g);
+  const bkBtn=el("button","linkbtn bklink",`${ic.backup} Back-up beheren`);
   bkBtn.onclick=openBackup;
   a.appendChild(bkBtn);
+  tiltBind();
 }
+
 function openHeroInfo(){
   const host=$("#sheetHost");host.innerHTML="";
   const sc=el("div","scrim");sc.onclick=closeSheet;
@@ -2887,7 +2897,7 @@ function openComplaints(){
 }
 function complaintsBanner(){
   const a=activeAreas();
-  if(!a.length){const b=el("button","btn ghost small","Ergens last van? Pas je training aan");b.onclick=openComplaints;return b}
+  if(!a.length){const b=el("button","complbtn",`<span class="cb-ic">${SV('<path d="M12 21s-7-4.5-7-10a4 4 0 017-2.6A4 4 0 0119 11c0 5.5-7 10-7 10z"/><path d="M12 8v5M12 15.5v.5"/>')}</span><span><b>Ergens last van?</b><small>Knie, pezen of iets anders — pas je training aan</small></span><span class="cb-go">›</span>`);b.onclick=openComplaints;return b}
   const oldest=Math.min(...a.map(k=>S.complaints[k].since||Date.now()));
   const days=Math.floor((Date.now()-oldest)/864e5);
   const box=el("div","complbox");
@@ -2961,8 +2971,36 @@ const TILE_IC={
   fast:SV('<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>'),
   sleep:SV('<path d="M20 13.5A8 8 0 1110.5 4a6.2 6.2 0 009.5 9.5z"/>'),
   well:SV('<path d="M3 12h4l3-7 4 14 3-7h4"/>'),
+  prog:SV('<path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/>'),
+  food:SV('<path d="M7 3v8a2 2 0 002 2v8M7 3v5M11 3v5M17 3c-2 2-2.5 5-2.5 8h3V21"/>'),
+  plan:SV('<path d="M4 19l5-6 4 3 7-9M15 7h5v5"/>'),
+  abs:SV('<rect x="7" y="3.5" width="10" height="17" rx="4"/><path d="M12 3.5v17M7 9.5h10M7 14.5h10"/>'),
+  cardio:SV('<path d="M20.5 8.5c0 5-8.5 11-8.5 11S3.5 13.5 3.5 8.5A4.5 4.5 0 0112 6a4.5 4.5 0 018.5 2.5z"/><path d="M6 12h3l1.5-2.5 2 4 1.5-1.5h4"/>'),
+  report:SV('<path d="M5 20V11M10 20V5M15 20v-7M20 20V8"/>'),
+  agenda:SV('<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
   steps:SV('<path d="M8 14c-1.7 0-3-1.8-3-4.5S6 4 8 4s2.5 2.8 2.5 5.5S9.7 14 8 14zM16 20c-1.7 0-2.5-1.8-2.5-4.5S14.3 10 16 10s3 2.8 3 5.5-1.3 4.5-3 4.5zM6.5 17h3M14.5 7h3"/>'),
 };
+/* 3D: tegels kantelen mee met vinger/muis en (Android) met het kantelen van de telefoon */
+function tiltBind(){
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  document.querySelectorAll(".tile,.weekstrip,.todaycard").forEach(t=>{
+    if(t._tilt)return;t._tilt=1;
+    const big=t.classList.contains("todaycard")||t.classList.contains("weekstrip"),max=big?3:7;
+    const mv=e=>{const r=t.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+      t.style.setProperty("--ry",((x-.5)*max*2).toFixed(2)+"deg");t.style.setProperty("--rx",((.5-y)*max*2).toFixed(2)+"deg");
+      t.style.setProperty("--mx",(x*100).toFixed(1)+"%");t.style.setProperty("--my",(y*100).toFixed(1)+"%");t.classList.add("tilting")};
+    const out=()=>{t.style.setProperty("--rx","0deg");t.style.setProperty("--ry","0deg");t.classList.remove("tilting")};
+    t.addEventListener("pointermove",mv);t.addEventListener("pointerdown",mv);
+    t.addEventListener("pointerleave",out);t.addEventListener("pointerup",out);t.addEventListener("pointercancel",out);
+  });
+  if(!tiltBind.gyro&&"DeviceOrientationEvent" in window&&typeof DeviceOrientationEvent.requestPermission!=="function"){
+    tiltBind.gyro=1;let b0=null,g0=null;
+    addEventListener("deviceorientation",e=>{if(e.beta==null)return;if(b0==null){b0=e.beta;g0=e.gamma}
+      const gx=Math.max(-1,Math.min(1,(e.gamma-g0)/25)),gy=Math.max(-1,Math.min(1,(e.beta-b0)/25));
+      b0+= (e.beta-b0)*.01;g0+=(e.gamma-g0)*.01;
+      document.documentElement.style.setProperty("--gx",gx.toFixed(3));document.documentElement.style.setProperty("--gy",gy.toFixed(3))},{passive:true});
+  }
+}
 function tile(cls,ic,label,value,sub,onclick,extra){
   const t=el("button","tile "+cls,`<span class="t-ic">${ic}</span><span class="t-l">${esc(label)}</span><b class="t-v">${value}</b><small class="t-s">${sub}</small>${extra||""}`);
   t.onclick=onclick;return t}
@@ -3634,11 +3672,15 @@ if(splashEl){
   if(splashSeenThisSession){
     splashEl.remove();
   } else {
-    $("#splashGo").onclick=()=>{
+    let gone=false;
+    const leave=()=>{ if(gone)return; gone=true;
       try{ sessionStorage.setItem("ms_splash_seen","1"); }catch(e){}
-      splashEl.classList.add("hide");
-      setTimeout(()=>splashEl.remove(),400);
+      splashEl.classList.add("hide");enterAnim();
+      setTimeout(()=>splashEl.remove(),700);
     };
+    splashEl.addEventListener("click",leave);
+    addEventListener("ms-splash-done",()=>setTimeout(leave,250));
+    setTimeout(leave,3600);
   }
 }
 
