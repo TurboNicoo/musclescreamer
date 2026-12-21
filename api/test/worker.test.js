@@ -139,3 +139,46 @@ test("cron stuurt om 12:00 en 19:30 één melding, niet dubbel", async () => {
     assert.deepEqual(await env.KV.get("push:index", "json"), []);
   } finally { globalThis.fetch = orig; }
 });
+
+test("metingen en voedingsdoelen: DOT schrijft, app leest en overschrijft", async () => {
+  const env = makeEnv();
+  const tool = async (name, args) => (await mcp(env, "tools/call", { name, arguments: args })).result;
+  const tl = (await mcp(env, "tools/list", {})).result.tools.map((t) => t.name);
+  for (const n of ["log_measurement", "get_measurements", "set_nutrition_targets"]) assert.ok(tl.includes(n), n);
+  // meting van DOT
+  let r = await tool("log_measurement", { date: "2026-12-14", weight_kg: 95.4, waist_cm: 104, body_fat_pct: 27.1, note: "weegschaal" });
+  assert.equal(r.isError, false);
+  r = await tool("log_measurement", { date: "2026-12-21", weight_kg: 94.2, muscle_mass_kg: 66.3 });
+  assert.equal(r.isError, false);
+  assert.equal((await tool("log_measurement", { weight_kg: 900 })).isError, true);
+  assert.equal((await tool("log_measurement", { note: "alleen notitie" })).isError, true);
+  const m = (await call(env, "/api/measure").then((x) => x.json())).measure;
+  assert.equal(m["2026-12-14"].waist_cm, 104);
+  assert.equal(m["2026-12-21"].by, "DOT");
+  const g = (await tool("get_measurements", { days: 3650 })).structuredContent;
+  assert.equal(g.measurements.length, 2);
+  assert.equal(g.trend.latest.weight_kg.value, 94.2);
+  assert.equal(g.trend.sinceStart.weight_kg, -1.2);
+  // app past aan en wist
+  await call(env, "/api/measure", { method: "POST", body: { date: "2026-12-21", entry: { weight_kg: 94.0, waist_cm: 102.5 } } });
+  let m2 = (await call(env, "/api/measure").then((x) => x.json())).measure;
+  assert.equal(m2["2026-12-21"].weight_kg, 94);
+  assert.equal(m2["2026-12-21"].by, "app");
+  await call(env, "/api/measure", { method: "POST", body: { date: "2026-12-14", entry: null } });
+  m2 = (await call(env, "/api/measure").then((x) => x.json())).measure;
+  assert.equal(m2["2026-12-14"], undefined);
+  // doelen
+  assert.equal((await tool("set_nutrition_targets", { kcal: 900, protein_g: 170 })).isError, true);
+  r = await tool("set_nutrition_targets", { kcal: 2100, protein_g: 170, carbs_g: 220, fat_g: 60, reason: "start" });
+  assert.equal(r.isError, false);
+  let t = await call(env, "/api/targets").then((x) => x.json());
+  assert.equal(t.targets.kcal, 2100); assert.equal(t.targets.by, "DOT");
+  const day = (await tool("get_day_summary", {})).structuredContent;
+  assert.equal(day.targets.kcal, 2100); assert.equal(day.remaining.carbs_g, 220);
+  await call(env, "/api/targets", { method: "POST", body: { targets: { kcal: 2200, protein_g: 175, carbs_g: "", fat_g: 65 } } });
+  t = await call(env, "/api/targets").then((x) => x.json());
+  assert.equal(t.targets.by, "jij"); assert.equal(t.targets.carbs_g, null);
+  await tool("set_nutrition_targets", { reset: true });
+  t = await call(env, "/api/targets").then((x) => x.json());
+  assert.equal(t.targets, null);
+});

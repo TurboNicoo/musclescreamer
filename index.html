@@ -367,6 +367,15 @@
   .daynav b{font-family:"Archivo";font-weight:700;font-size:16px}
   .navb{width:36px;height:36px;border-radius:11px;background:var(--surface-2);border:1px solid var(--hairline);display:flex;align-items:center;justify-content:center}
   .navb svg{width:16px;height:16px} .navb:disabled{opacity:.35}
+  .tgline{display:flex;justify-content:space-between;gap:10px;width:100%;margin-top:12px;padding:9px 0 0;border:0;border-top:1px solid var(--hairline);background:none;color:var(--muted);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+  .tgline b{color:var(--amber);font-weight:600;flex:none}
+  .mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 8px}
+  .mcell{background:var(--surface);border:1px solid var(--hairline);border-radius:12px;padding:9px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+  .mcell span{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mcell b{font-family:"Archivo";font-size:19px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}.mcell b small{font-size:11px;color:var(--muted);font-weight:500}
+  .mcell em{font-style:normal;font-family:"IBM Plex Mono";font-size:10.5px;color:var(--faint)}.mcell em.up{color:var(--good)}.mcell em.dn{color:var(--warn)}
+  .mform{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+  .mform .block{display:flex;flex-direction:column;justify-content:flex-end}
   .kcalbox{background:var(--surface);border:1px solid var(--hairline);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
   .kb-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
   .kb-top b{font-family:"Archivo";font-weight:600;font-size:30px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
@@ -424,7 +433,8 @@ const KEY="krachtlog_v2";
 let S=load();
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}}
 function writeLS(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};S.planSkip=S.planSkip||{};
+function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};S.planSkip=S.planSkip||{};S.measure=S.measure||{};S.measurePending=S.measurePending||[];if(S.targets===undefined)S.targets=null;S.targetsTs=S.targetsTs||0;
+  if(!S._measMigr){S._measMigr=1;Object.keys(S.weights||{}).forEach(d=>{if(!S.measure[d]){S.measure[d]={weight_kg:+S.weights[d],by:"app",ts:Date.now()};if(!S.measurePending.includes(d))S.measurePending.push(d)}})}
   S.steps=S.steps||{};S.food=S.food||[];S.foodDel=S.foodDel||[];S.weights=S.weights||{};S.profile=S.profile||{};
   S.fast=Object.assign({on:true,start:"20:00",end:"12:00",push:false},S.fast||{});
   S.run=Object.assign({level:0,greens:0,hist:[],bikeNext:false},S.run||{});
@@ -1853,12 +1863,12 @@ function drawBackup(){
 }
 function exportCode(){try{return btoa(unescape(encodeURIComponent(JSON.stringify(
   {v:3,log:S.log,done:S.done,cardio:S.cardio,exNote:S.exNote,theme:S.theme,dayCardio:S.dayCardio,daySteps:S.daySteps,skipped:S.skipped,
-   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints,planSkip:S.planSkip}))))}catch(e){return""}}
+   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints,planSkip:S.planSkip,measure:S.measure,targets:S.targets}))))}catch(e){return""}}
 function importCode(str){try{const o=JSON.parse(decodeURIComponent(escape(atob(String(str).trim()))));
   if(typeof o!=="object"||!o)return false;
   S.log=o.log||{};S.done=o.done||{};S.cardio=o.cardio||[];S.exNote=o.exNote||{};
   S.dayCardio=o.dayCardio||{};S.daySteps=o.daySteps||{};S.skipped=o.skipped||{};
-  ["steps","food","weights","profile","fast","run","plan","complaints","planSkip"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
+  ["steps","food","weights","profile","fast","run","plan","complaints","planSkip","measure","targets"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
   if(o.theme){S.theme=o.theme;document.documentElement.setAttribute("data-theme",o.theme)}
   save();S._backupAt=S._mtime;writeLS();return true}catch(e){return false}}
 
@@ -2191,9 +2201,10 @@ async function syncFood(){
     S.food=keep.concat((r.entries||[]).filter(e=>!del.has(e.id)&&!keep.some(k=>k.id===e.id)));
     try{const ad=await api("/api/adjust");const sig=JSON.stringify(ad.list||[]);
       if(sig!==JSON.stringify(S.adj||[])){S.adj=ad.list||[];applyAdjustments(true);writeLS();if(!document.querySelector(".sheet.show")&&!isTyping())render();}}catch(e){}
+    let mch=false;try{mch=await syncMeasureTargets()}catch(e){}
     writeLS();setLinkStatus("ok");
     const after=JSON.stringify(S.food.map(f=>[f.id,f.kcal,f.name]));
-    if(after!==before&&(view.name==="food"||view.name==="start")&&!document.querySelector(".sheet.show")&&!isTyping())render();
+    if((after!==before||mch)&&(view.name==="food"||view.name==="start")&&!document.querySelector(".sheet.show")&&!isTyping())render();
   }catch(e){setLinkStatus("err")}
   foodBusy=false;
 }
@@ -2241,6 +2252,9 @@ function dotInstructions(){
     "Mijn doel: "+AMBITION,
     "Je mag mijn trainingsschema inzien (get_training_plan) en bijstellen als dat nodig is (adjust_exercise, adjust_cardio_plan) — bijvoorbeeld bij knie- of onderarmklachten, slecht herstel of te weinig progressie. Kleine stappen, altijd met reden, en vertel me wat je veranderd hebt.",
     "De app heeft een klachtenmodus: als ik ergens last van heb, vervangt die zelf de belastende oefeningen (zie complaints in get_day_summary/get_training_plan). Stel bij klachten liever bij dan dat ik stop met trainen.",
+    "Metingen (screenshot van mijn weegschaal, buikomtrek): sla ze op met log_measurement. Trends lees je met get_measurements. Stuur bij op weekgemiddelden, niet op één meting.",
+    "Voedingsdoelen (kcal, eiwit, koolhydraten, vet) zet je in mijn app met set_nutrition_targets, met een korte reden.",
+    "Als ik 'weekcheck' zeg: bekijk get_week_summary en get_measurements, vergelijk met de week ervoor, en stel eten, stappen of training bij als mijn gewicht/buikomtrek 2 weken niet daalt of mijn krachtwaarden 2 weken niet stijgen. Geef 3 concrete punten voor komende week.",
     "Ik heb snel last van mijn knieën (vocht na te lang hardlopen) en overbelaste pezen in handen/onderarmen; houd daar rekening mee in je advies.",
     "Als de Muscle Screamer-tool niet beschikbaar is: eindig je antwoord met één regel die begint met MUSCLESCREAMER gevolgd door JSON, bv. MUSCLESCREAMER {\"name\":\"Lunch\",\"items\":[{\"name\":\"Volkoren brood\",\"grams\":70,\"kcal\":170,\"protein_g\":7,\"carbs_g\":28,\"fat_g\":2}]}"
   ].join("\n");
@@ -2296,7 +2310,7 @@ function openProfile(){
     gl.appendChild(g2);inr.appendChild(gl);
     const sv=el("button","btn","Opslaan");sv.style.marginTop="14px";
     sv.onclick=()=>{if(!(p.age>0&&p.height>0&&p.weight>0)){toast("Vul leeftijd, lengte en gewicht in.");return}
-      S.profile={sex:p.sex,age:p.age,height:p.height,weight:p.weight,goal:p.goal};S.weights[todayKey()]=p.weight;save();closeSheet();render();toast("Profiel opgeslagen.")};
+      S.profile={sex:p.sex,age:p.age,height:p.height,weight:p.weight,goal:p.goal};setMeasure(todayKey(),Object.assign(measureVals(measureOn(todayKey())),{weight_kg:p.weight}));closeSheet();render();toast("Profiel opgeslagen.")};
     inr.appendChild(sv);
   });
 }
@@ -2723,6 +2737,115 @@ function renderPlan(a){
 }
 
 /* ---------- eten-pagina ---------- */
+
+/* ---------- metingen & voedingsdoelen (ook door DOT te zetten) ---------- */
+const MFIELDS=[["weight_kg","Gewicht","kg"],["waist_cm","Buikomtrek","cm"],["chest_cm","Borst","cm"],["arm_cm","Bovenarm","cm"],["thigh_cm","Bovenbeen","cm"],
+  ["body_fat_pct","Vetpercentage","%"],["muscle_mass_kg","Spiermassa","kg"],["visceral_fat","Visceraal vet","niveau"],["water_pct","Vocht","%"],
+  ["bone_mass_kg","Botmassa","kg"],["bmr_kcal","BMR weegschaal","kcal"]];
+const MLOWER={weight_kg:1,waist_cm:1,body_fat_pct:1,visceral_fat:1}; // lager = beter (bij afvallen)
+function measureOn(ds){const m=Object.assign({},S.measure[ds]||{});if(S.weights[ds]!=null&&m.weight_kg==null)m.weight_kg=+S.weights[ds];return m}
+function measureDates(){return [...new Set(Object.keys(S.measure).concat(Object.keys(S.weights)))].sort()}
+function measureVals(m){const o={};MFIELDS.forEach(([k])=>{if(m[k]!=null&&m[k]!=="")o[k]=+m[k]});if(m.note)o.note=m.note;return o}
+function setMeasure(ds,entry){
+  const v=entry?measureVals(entry):{};
+  if(Object.keys(v).filter(k=>k!=="note").length){S.measure[ds]=Object.assign(v,{by:"app",ts:Date.now()});if(v.weight_kg)S.weights[ds]=v.weight_kg;else delete S.weights[ds];}
+  else{delete S.measure[ds];delete S.weights[ds];}
+  if(!S.measurePending.includes(ds))S.measurePending.push(ds);
+  save();if(linked())setTimeout(syncFood,300);
+}
+function lastOf(k){const ds=measureDates();for(let i=ds.length-1;i>=0;i--){const m=measureOn(ds[i]);if(m[k]!=null)return {date:ds[i],v:m[k]}}return null}
+function firstOf(k){for(const d of measureDates()){const m=measureOn(d);if(m[k]!=null)return {date:d,v:m[k]}}return null}
+function avgWeight(endDs,days){const from=dstr(addDays(pdate(endDs),-days));const a=measureDates().filter(d=>d>from&&d<=endDs).map(d=>measureOn(d).weight_kg).filter(x=>x!=null);
+  return a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length*10)/10:null}
+function targetsOn(ds){
+  if(S.targets)return {kcal:S.targets.kcal,protein:S.targets.protein_g,carbs:S.targets.carbs_g,fat:S.targets.fat_g,src:S.targets.by==="DOT"?"DOT":"jij",reason:S.targets.reason};
+  const en=energyOn(ds);return en?{kcal:en.target,protein:en.protein,carbs:null,fat:null,src:"auto"}:null;
+}
+function openTargets(){
+  const t=Object.assign({},S.targets||{});const auto=energyOn(todayKey());
+  openSheet((inr,redraw)=>{
+    inr.appendChild(el("div","eyebrow","Voedingsdoelen"));
+    inr.appendChild(el("h2",null,"Je dagdoelen"));
+    inr.appendChild(el("div","prose",S.targets?`Nu ingesteld door <b>${S.targets.by==="DOT"?"DOT":"jou"}</b>${S.targets.reason?": "+esc(S.targets.reason):""}.`
+      :auto?`Nu automatisch berekend uit je profiel: <b>${auto.target.toLocaleString("nl-NL")} kcal · ${auto.protein} g eiwit</b>.`:"Nog geen doelen. Vul ze hier in, laat DOT ze instellen, of vul je profiel in voor een automatische berekening."));
+    const f=[["kcal","Calorieën (kcal)","numeric","bv. 2100"],["protein_g","Eiwit (g)","decimal","bv. 170"],["carbs_g","Koolhydraten (g) — optioneel","decimal","bv. 220"],["fat_g","Vet (g) — optioneel","decimal","bv. 60"]];
+    f.forEach(([k,l,m,ph])=>{const r=inputRow(l,t[k]!=null?fmt(t[k]):"",{mode:m,ph});r.input.oninput=()=>t[k]=r.input.value.trim()===""?null:num(r.input.value);inr.appendChild(r.block)});
+    if(t.kcal&&t.protein_g){const kc=Math.round(t.protein_g*4+(t.carbs_g||0)*4+(t.fat_g||0)*9);if(t.carbs_g!=null&&t.fat_g!=null)inr.appendChild(el("div","empty",`Macro's samen: ${kc.toLocaleString("nl-NL")} kcal (${kc>t.kcal+75||kc<t.kcal-75?"wijkt af van je kcal-doel":"klopt met je kcal-doel"}).`))}
+    const sv=el("button","btn","Opslaan");sv.style.marginTop="12px";
+    sv.onclick=()=>{if(!(t.kcal>=1200&&t.kcal<=5000)){toast("Kcal tussen 1.200 en 5.000.");return}if(!(t.protein_g>=50&&t.protein_g<=350)){toast("Eiwit tussen 50 en 350 g.");return}
+      S.targets={kcal:Math.round(t.kcal),protein_g:t.protein_g,carbs_g:t.carbs_g??null,fat_g:t.fat_g??null,reason:"",by:"jij",at:Date.now()};S.targetsPending=true;
+      save();closeSheet();render();toast("Doelen opgeslagen.");if(linked())setTimeout(syncFood,300)};
+    inr.appendChild(sv);
+    if(S.targets){const r=el("button","btn ghost","Terug naar automatisch berekenen");r.style.marginTop="8px";
+      r.onclick=()=>{S.targets=null;S.targetsPending=true;save();closeSheet();render();toast("Doelen weer automatisch.");if(linked())setTimeout(syncFood,300)};inr.appendChild(r)}
+  });
+}
+function openMeasure(ds0){
+  let ds=ds0||todayKey();let m=measureOn(ds);
+  openSheet((inr,redraw)=>{
+    inr.appendChild(el("div","eyebrow","Meting"));
+    inr.appendChild(el("h2",null,ds===todayKey()?"Meting van vandaag":"Meting van "+esc(fmtDateNl(pdate(ds)))));
+    const dr=inputRow("Datum",ds,{type:"date"});dr.input.max=todayKey();dr.input.onchange=()=>{if(/^\d{4}-\d{2}-\d{2}$/.test(dr.input.value)){ds=dr.input.value;m=measureOn(ds);redraw()}};inr.appendChild(dr.block);
+    inr.appendChild(el("div","empty","Vul in wat je hebt — alleen gewicht is ook prima. Weeg 's ochtends, nuchter en na het toilet. Buikomtrek: ter hoogte van je navel, ontspannen uitademen."));
+    const g=el("div","mform");
+    MFIELDS.forEach(([k,l,u])=>{const r=inputRow(l+" ("+u+")",m[k]!=null?fmt(m[k]):"",{mode:"decimal"});r.input.oninput=()=>{const v=r.input.value.trim();if(v==="")delete m[k];else m[k]=num(v)};g.appendChild(r.block)});
+    inr.appendChild(g);
+    const nt=inputRow("Notitie",m.note||"",{ph:"bv. na slechte nacht"});nt.input.oninput=()=>m.note=nt.input.value;inr.appendChild(nt.block);
+    if(S.measure[ds]&&S.measure[ds].by==="DOT")inr.appendChild(el("div","empty","Deze meting is door DOT ingevuld. Je kunt hem hier aanpassen."));
+    const sv=el("button","btn","Opslaan");sv.style.marginTop="12px";
+    sv.onclick=()=>{const v=measureVals(m);if(!Object.keys(v).filter(k=>k!=="note").length){toast("Vul minstens één waarde in.");return}
+      setMeasure(ds,v);closeSheet();render();toast("Meting opgeslagen.")};
+    inr.appendChild(sv);
+    if(S.measure[ds]||S.weights[ds]!=null){const d=el("button","btn ghost","Meting van deze dag verwijderen");d.style.marginTop="8px";
+      d.onclick=()=>{if(!confirm("Meting van "+fmtDateNl(pdate(ds))+" verwijderen?"))return;setMeasure(ds,null);closeSheet();render();toast("Verwijderd.")};inr.appendChild(d)}
+  });
+}
+function openMeasureList(){
+  openSheet((inr)=>{
+    inr.appendChild(el("div","eyebrow","Metingen"));inr.appendChild(el("h2",null,"Alle metingen"));
+    const ds=measureDates().slice().reverse();
+    if(!ds.length){inr.appendChild(el("div","empty","Nog geen metingen."));return}
+    const l=el("div","hist");
+    ds.forEach(d=>{const m=measureOn(d);const parts=MFIELDS.filter(([k])=>m[k]!=null).map(([k,l,u])=>`${l.split(" ")[0].toLowerCase()} ${fmt(m[k])}${u==="niveau"?"":" "+u}`);
+      const r=el("div","hrow meal",`<span class="d">${esc(fmtDateNl(pdate(d)))}</span><span class="mn">${esc(parts.join(" · "))}${S.measure[d]&&S.measure[d].by==="DOT"?' <em class="dotb">DOT</em>':""}</span>`);
+      r.style.cursor="pointer";r.onclick=()=>openMeasure(d);l.appendChild(r)});
+    inr.appendChild(l);
+  });
+}
+function measureSection(){
+  const b=el("div","subsec");
+  b.appendChild(el("div","sectlabel",`<h3>Metingen</h3><span class="eyebrow">${measureDates().length} ${measureDates().length===1?"meting":"metingen"}</span>`));
+  const show=MFIELDS.filter(([k])=>lastOf(k));
+  if(!show.length)b.appendChild(el("div","empty","Nog geen metingen. Vul je gewicht en buikomtrek in, of stuur DOT een screenshot van je weegschaal."));
+  else{const g=el("div","mgrid");
+    show.forEach(([k,l,u])=>{const last=lastOf(k),first=firstOf(k);const d=first&&first.date!==last.date?Math.round((last.v-first.v)*10)/10:null;
+      const good=d==null||d===0?"":((d<0)===!!MLOWER[k]?"up":"dn");
+      g.appendChild(el("div","mcell",`<span>${esc(l)}</span><b>${fmt(last.v)}<small>${u==="niveau"?"":" "+u}</small></b><em class="${good}">${d==null?esc(fmtDateNl(pdate(last.date))):(d>0?"+":"")+fmt(d)+" sinds start"}</em>`))});
+    b.appendChild(g);
+    const w0=avgWeight(todayKey(),7),w1=avgWeight(dstr(addDays(new Date(),-7)),7);
+    if(w0!=null)b.appendChild(el("div","empty",`Weekgemiddelde gewicht: <b>${fmt(w0)} kg</b>${w1!=null?` (vorige week ${fmt(w1)} kg, ${w0-w1>0?"+":""}${fmt(Math.round((w0-w1)*10)/10)} kg)`:""}. Kijk naar het weekgemiddelde, niet naar één dag.`));
+  }
+  const acts=el("div","foodacts");
+  const a=el("button","btn small","＋ Meting");a.onclick=()=>openMeasure(todayKey());acts.appendChild(a);
+  const l=el("button","btn small ghost","Alle metingen");l.onclick=openMeasureList;acts.appendChild(l);
+  b.appendChild(acts);return b;
+}
+async function syncMeasureTargets(){
+  let ch=false;
+  for(const ds of S.measurePending.slice()){const e=S.measure[ds]?measureVals(S.measure[ds]):null;
+    await api("/api/measure",{method:"POST",body:{date:ds,entry:e}});S.measurePending=S.measurePending.filter(x=>x!==ds)}
+  const sv=(await api("/api/measure")).measure||{};
+  for(const ds in sv){const l=S.measure[ds];if(!l||(sv[ds].ts||0)>(l.ts||0)){
+    if(!l&&sv[ds].by==="DOT")toast("DOT heeft een meting toegevoegd.");
+    S.measure[ds]=sv[ds];if(sv[ds].weight_kg)S.weights[ds]=sv[ds].weight_kg;ch=true}}
+  for(const ds of Object.keys(S.measure))if(!sv[ds]&&!S.measurePending.includes(ds)){delete S.measure[ds];delete S.weights[ds];ch=true}
+  if(S.targetsPending){const v=await api("/api/targets",{method:"POST",body:{targets:S.targets}});S.targets=v.targets;S.targetsTs=v.ts;S.targetsPending=false;ch=true}
+  const tr=await api("/api/targets");
+  if((tr.ts||0)>(S.targetsTs||0)){const was=JSON.stringify(S.targets);S.targets=tr.targets;S.targetsTs=tr.ts;
+    if(JSON.stringify(S.targets)!==was){ch=true;if(tr.targets&&tr.targets.by==="DOT")toast("DOT heeft je voedingsdoelen ingesteld.")}}
+  return ch;
+}
+
 function renderFood(a){
   const ds=view.date||todayKey();
   if(S.fast.on){const fc=fastCard(true);fc.onclick=openFastSettings;fc.style.cursor="pointer";a.appendChild(fc)}
@@ -2735,20 +2858,22 @@ function renderFood(a){
   next.onclick=()=>{if(ds<todayKey())go({name:"food",date:dstr(addDays(pdate(ds),1))})};
   nav.appendChild(prev);nav.appendChild(el("b",null,ds===todayKey()?"Vandaag":esc(fmtDateNl(pdate(ds)))));nav.appendChild(next);
   a.appendChild(nav);
-  const list=foodOn(ds),tot=foodTotals(list),en=energyOn(ds);
+  const list=foodOn(ds),tot=foodTotals(list),en=energyOn(ds),tg=targetsOn(ds);
   // totalen
   const kc=el("div","kcalbox");
-  if(en){
-    const pct=Math.min(100,Math.round(tot.kcal/en.target*100)),left=en.target-Math.round(tot.kcal);
-    kc.innerHTML=`<div class="kb-top"><div><b>${Math.round(tot.kcal).toLocaleString("nl-NL")}</b><span> / ${en.target.toLocaleString("nl-NL")} kcal</span></div>
+  const mac=(v,t,lab)=>t?`<div><b>${fmt(Math.round(v))}</b><span>/ ${fmt(t)} g ${lab}</span><i style="width:${Math.min(100,Math.round(v/t*100))}%"></i></div>`:`<div><b>${fmt(Math.round(v))}</b><span>g ${lab}</span></div>`;
+  if(tg){
+    const pct=Math.min(100,Math.round(tot.kcal/tg.kcal*100)),left=tg.kcal-Math.round(tot.kcal);
+    kc.innerHTML=`<div class="kb-top"><div><b>${Math.round(tot.kcal).toLocaleString("nl-NL")}</b><span> / ${tg.kcal.toLocaleString("nl-NL")} kcal</span></div>
       <span class="kb-left ${left<0?"over":""}">${left>=0?left.toLocaleString("nl-NL")+" over":(-left).toLocaleString("nl-NL")+" te veel"}</span></div>
       <div class="kb-bar"><span style="width:${pct}%"></span></div>
-      <div class="macros"><div><b>${fmt(Math.round(tot.p))}</b><span>/ ${en.protein} g eiwit</span><i style="width:${Math.min(100,Math.round(tot.p/en.protein*100))}%"></i></div>
-      <div><b>${fmt(Math.round(tot.c))}</b><span>g koolhydraten</span></div><div><b>${fmt(Math.round(tot.f))}</b><span>g vet</span></div></div>`;
+      <div class="macros">${mac(tot.p,tg.protein,"eiwit")}${mac(tot.c,tg.carbs,"koolhydr.")}${mac(tot.f,tg.fat,"vet")}</div>`;
   } else {
     kc.innerHTML=`<div class="kb-top"><div><b>${Math.round(tot.kcal).toLocaleString("nl-NL")}</b><span> kcal gegeten</span></div></div>
-      <div class="macros"><div><b>${fmt(Math.round(tot.p))}</b><span>g eiwit</span></div><div><b>${fmt(Math.round(tot.c))}</b><span>g koolhydraten</span></div><div><b>${fmt(Math.round(tot.f))}</b><span>g vet</span></div></div>`;
+      <div class="macros">${mac(tot.p,0,"eiwit")}${mac(tot.c,0,"koolhydraten")}${mac(tot.f,0,"vet")}</div>`;
   }
+  const tl=el("button","tgline",tg?`<span>Doelen: ${tg.src==="DOT"?"ingesteld door DOT":tg.src==="jij"?"zelf ingesteld":"automatisch berekend"}${tg.reason?" — "+esc(tg.reason):""}</span><b>Aanpassen</b>`:`<span>Nog geen voedingsdoelen</span><b>Instellen</b>`);
+  tl.onclick=openTargets;kc.appendChild(tl);
   a.appendChild(kc);
   // knoppen
   const acts=el("div","foodacts");
@@ -2778,13 +2903,8 @@ function renderFood(a){
     a.appendChild(el("div","empty",`Doel: ${en.goal==="af"?"afvallen (verbruik − 500)":en.goal==="aan"?"spiermassa (verbruik + 250)":"op gewicht blijven"} · eiwit ${en.goal==="af"?"2,0":"1,8"} g per kg. Schattingen zijn ±10–15%; je gewicht over een paar weken is de echte meter.`));
     const pb=el("button","btn ghost small","Profiel & doel aanpassen");pb.style.marginTop="6px";pb.onclick=openProfile;a.appendChild(pb);
   }
-  // gewicht
-  const wb=el("div","subsec");wb.appendChild(el("span","eyebrow","Gewicht"+(ds===todayKey()?" vandaag":"")));
-  const wr=el("div","sb-row");const wi=el("input","namein");wi.type="text";wi.inputMode="decimal";wi.placeholder="kg";wi.value=S.weights[ds]?fmt(S.weights[ds]):"";
-  wi.onchange=()=>{const v=num(wi.value);if(v>0)S.weights[ds]=v;else delete S.weights[ds];save();render()};wr.appendChild(wi);
-  const ks=Object.keys(S.weights).sort();const firstW=ks.length?S.weights[ks[0]]:null;
-  wr.appendChild(el("div","sb-pct",firstW&&ks.length>1?(()=>{const d=Math.round((S.weights[ks[ks.length-1]]-firstW)*10)/10;return (d>0?"+":"")+fmt(d)+" kg"})():""));
-  wb.appendChild(wr);a.appendChild(wb);
+  // metingen
+  a.appendChild(measureSection());
   // koppeling
   const lb=el("button","btn ghost small",linked()?"🔗 Koppeling met DOT · instellingen":"🔗 Koppel met DOT (ChatGPT)");lb.style.marginTop="18px";lb.onclick=openLink;a.appendChild(lb);
 }

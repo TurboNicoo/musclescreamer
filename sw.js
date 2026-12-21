@@ -1,4 +1,4 @@
-const CACHE = "musclescreamer-v5";
+const CACHE = "musclescreamer-v6";
 const ASSETS = ["./", "index.html", "manifest.json", "icon-192.png", "icon-512.png", "icon-512-maskable.png", "splash.jpg", "villain-flex.jpg"];
 
 self.addEventListener("install", (e) => {
