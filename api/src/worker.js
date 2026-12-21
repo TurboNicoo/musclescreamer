@@ -463,7 +463,21 @@ async function mcpMessage(env, msg) {
 }
 
 async function handleMcp(req, env) {
-  if (req.method === "GET") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
+  if (req.method === "GET") {
+    // In een browser geopend: uitleg tonen. MCP-clients (Accept: text/event-stream) krijgen 405 zoals de spec voorschrijft.
+    if ((req.headers.get("accept") || "").includes("text/html")) {
+      return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Muscle Screamer · DOT-plugin</title>
+<body style="font:16px/1.5 system-ui;background:#0E0D10;color:#EEEAE4;max-width:34em;margin:0 auto;padding:28px 20px">
+<h2 style="color:#D3B47C">✓ De Muscle Screamer-plugin werkt</h2>
+<p>Deze link open je niet in de browser: je plakt hem in ChatGPT.</p>
+<ol><li>ChatGPT → Instellingen → Apps &amp; Connectors → Geavanceerd → <b>Ontwikkelaarsmodus</b> aan.</li>
+<li>Connectors → <b>Maken</b>: naam <i>Muscle Screamer</i>, deze URL als MCP-server-URL, authenticatie <b>Geen</b>.</li>
+<li>Zet de connector aan in je chat met DOT.</li></ol>
+<p style="color:#A8A2AC">Houd deze link privé: wie hem heeft, kan je gegevens zien.</p></body>`,
+        { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
+    }
+    return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
+  }
   if (req.method === "DELETE") return new Response(null, { status: 204 });
   if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
   let body;
