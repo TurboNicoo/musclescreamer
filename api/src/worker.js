@@ -4,7 +4,7 @@
 // 3) MCP-server (ChatGPT-plugin) zodat DOT eten kan loggen en je dag kan lezen.
 
 const ALLOWED_ORIGINS = ["https://turbonicoo.github.io"];
-const SERVER_INFO = { name: "muscle-screamer", title: "Muscle Screamer", version: "1.2.0" };
+const SERVER_INFO = { name: "muscle-screamer", title: "Muscle Screamer", version: "1.3.0" };
 
 /* ---------------- hulpfuncties ---------------- */
 const enc = new TextEncoder();
@@ -170,20 +170,48 @@ async function deliver(env, s, msg) {
   return st;
 }
 
+/* ---------- nachtrust: wektijd → bedtijd ---------- */
+async function sleepGet(env) { return getJSON(env, "sleep", { needH: 8, ask: "20:30", plans: {} }); }
+const dayNum = (ds) => Math.round(Date.parse(ds + "T00:00:00Z") / 864e5);
+const numDay = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+const mm = (m) => String(Math.floor(((m % 1440) + 1440) % 1440 / 60)).padStart(2, "0") + ":" + String(((m % 60) + 60) % 60).padStart(2, "0");
+/* plan hoort bij de avond 'date'; wekker de ochtend erna */
+function bedtime(plan, needH, date) {
+  const wakeAbs = (dayNum(date) + 1) * 1440 + hm(plan.wake);
+  const bedAbs = wakeAbs - Math.round((plan.needH || needH) * 60);
+  return { bedAbs, bed: mm(bedAbs), bedDate: numDay(Math.floor(bedAbs / 1440)), wakeDate: numDay(dayNum(date) + 1) };
+}
+async function sleepMessages(env, lp) {
+  const sl = await sleepGet(env);
+  const nowAbs = dayNum(lp.date) * 1440 + lp.min;
+  const out = [];
+  for (const d of [lp.date, numDay(dayNum(lp.date) - 1)]) {
+    const p = sl.plans[d]; if (!p) continue;
+    const b = bedtime(p, sl.needH, d);
+    if (nowAbs >= b.bedAbs - 30 && nowAbs < b.bedAbs - 25) out.push([`slaap30:${d}`, { title: "Over 30 minuten naar bed 🌙", body: `Schermen weg, licht dimmen. Bed om ${b.bed}, wekker ${p.wake} = ${sl.needH} uur slaap.`, tag: "sleep", url: "./index.html" }]);
+    if (nowAbs >= b.bedAbs && nowAbs < b.bedAbs + 5) out.push([`slaap:${d}`, { title: "Tijd om te slapen", body: `Je wekker staat op ${p.wake}. Herstel is waar je spieren groeien. Welterusten.`, tag: "sleep", url: "./index.html" }]);
+  }
+  const ask = hm(sl.ask || "20:30");
+  if (!sl.plans[lp.date] && lp.min >= ask && lp.min < ask + 5) out.push([`slaapvraag:${lp.date}`, { title: "Hoe laat moet je morgen op?", body: "Vul je wektijd in, dan zegt de app wanneer je naar bed moet voor je beste nachtrust.", tag: "sleep", url: "./index.html" }]);
+  return out;
+}
+
 export async function cron(env, now = new Date()) {
   const sent = [];
   for (const s of await pushSubs(env)) {
     const fast = s.fast || {};
-    if (!fast.on) continue;
     const tz = s.tz || "Europe/Amsterdam";
     const lp = localParts(tz, now);
     const due = [];
+    for (const [kind, msg] of await sleepMessages(env, lp)) due.push([kind, msg]);
+    if (fast.on) {
     const end = hm(fast.end), start = hm(fast.start);
     const winLen = ((start - end) + 1440) % 1440 || 1440;
     const fastLen = 1440 - winLen;
     if (lp.min >= end && lp.min < end + 5) due.push(["eten", { title: "Je mag eten! 🍽", body: `Je ${Math.round(fastLen / 60)} uur vasten zit erop. Eetvenster tot ${fast.start}.`, tag: "fast", url: "./index.html" }]);
     const warn = (start - 30 + 1440) % 1440;
     if (lp.min >= warn && lp.min < warn + 5) due.push(["sluit", { title: "Nog 30 minuten eten", body: `Om ${fast.start} begint je vasten, tot ${fast.end} morgen.`, tag: "fast", url: "./index.html" }]);
+    }
     for (const [kind, msg] of due) {
       const k = `sent:${s.id}:${lp.date}:${kind}`;
       if (await env.KV.get(k)) continue;
@@ -196,6 +224,46 @@ export async function cron(env, now = new Date()) {
 
 /* ---------------- MCP (ChatGPT-plugin) ---------------- */
 const TOOLS = [
+  {
+    name: "set_wake_time", title: "Wektijd en bedtijd",
+    description: "Zet de wektijd voor de ochtend na 'night_of' (standaard: vannacht). De app rekent de bedtijd uit (wektijd min slaapbehoefte) en stuurt 30 min vooraf en op bedtijd een melding. Ook: sleep_need_hours (standaard 8) en ask_time (wanneer de app 's avonds vraagt hoe laat hij op moet). Leid de wektijd af uit zijn dienst van morgen als je die kent.",
+    inputSchema: { type: "object", properties: { wake: { type: "string", description: "HH:MM" }, night_of: { type: "string", description: "YYYY-MM-DD van de avond; weglaten = vandaag" }, sleep_need_hours: { type: "number" }, ask_time: { type: "string" } } },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "set_work_schedule", title: "Werkrooster en slaapvenster",
+    description: "Leg wisseldiensten vast (per datum: vroeg, dag, laat, nacht of vrij, met optionele start/eind HH:MM; type 'wissen' haalt een dag weg) en/of het gewone slaapvenster. Alleen diensttijden, geen agenda-details. Gebruik het rooster om training, eetvenster en herinneringen te plannen.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        shifts: { type: "array", items: { type: "object", properties: { date: { type: "string" }, type: { type: "string", enum: ["vroeg", "dag", "laat", "nacht", "vrij", "wissen"] }, start: { type: "string" }, end: { type: "string" } }, required: ["date", "type"] } },
+        sleep_window: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } } },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_work_schedule", title: "Werkrooster inzien",
+    description: "Het werkrooster (wisseldiensten) van 7 dagen terug tot 4 weken vooruit en het slaapvenster.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "adjust_session", title: "Eén training aanpassen",
+    description: "Pas één training aan zonder het schema te veranderen. action=move: verplaats de training van from_date naar to_date. action=swap_exercise: vervang één oefening alleen in de eerstvolgende krachtsessie (replace_with + korte uitvoering). action=skip_exercise: sla één oefening alleen in de eerstvolgende sessie over. Vraag eerst akkoord aan de gebruiker; terugdraaien met undo_adjustment.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["move", "swap_exercise", "skip_exercise"] },
+        from_date: { type: "string" }, to_date: { type: "string" },
+        exercise_name: { type: "string" }, replace_with: { type: "string" }, replace_howto: { type: "string" },
+        replace_equipment: { type: "string", enum: ["barbell", "dumbbell", "cable", "machine", "smith", "band", "bodyweight"] },
+        reason: { type: "string" },
+      },
+      required: ["action", "reason"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
   {
     name: "update_meal", title: "Maaltijd corrigeren",
     description: "Pas een eerder gelogde maaltijd aan (portie, producten, naam, tijd of datum) zonder opnieuw te loggen. Geef bij items de volledige nieuwe lijst. Gebruik list_meals voor het id.",
@@ -217,7 +285,7 @@ const TOOLS = [
       properties: {
         date: { type: "string" }, sleep_hours: { type: "number" }, sleep_quality: { type: "integer" }, energy: { type: "integer" }, soreness: { type: "integer" }, stress: { type: "integer" },
         pain: { type: "object", properties: { knie: { type: "integer" }, onderarm: { type: "integer" }, schouder: { type: "integer" }, onderrug: { type: "integer" }, anders: { type: "integer" } } },
-        pain_moment: { type: "string", enum: ["ochtend", "tijdens training", "na training", "avond"] }, note: { type: "string" },
+        pain_moment: { type: "string", enum: ["ochtend", "tijdens training", "na training", "avond"], description: "pijn wordt per moment bewaard; 'pain' in het dagoverzicht is het hoogste per plek, 'painBy' per moment" }, note: { type: "string" },
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -230,7 +298,7 @@ const TOOLS = [
   },
   {
     name: "get_exercise_history", title: "Trainingsgeschiedenis per oefening",
-    description: "Werkelijk gelogde werksets (gewicht×reps) van de laatste 1–12 weken, per oefening en datum. Filter op (deel van) de oefeningnaam. Gebruik dit om krachtprogressie te beoordelen.",
+    description: "Werkelijk gelogde werksets (gewicht×reps, plus RIR = herhalingen over bij de laatste set) van de laatste 1–12 weken, per oefening en datum. Filter op (deel van) de oefeningnaam. Gebruik dit om krachtprogressie te beoordelen.",
     inputSchema: { type: "object", properties: { exercise: { type: "string" }, weeks: { type: "integer" } } },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -439,6 +507,29 @@ function cleanWellness(e) {
   if (e.note) o.note = String(e.note).slice(0, 300);
   return o;
 }
+/* ---------- werkrooster (wisseldiensten) en slaapvenster ---------- */
+const SHIFT_TYPES = ["vroeg", "dag", "laat", "nacht", "vrij"];
+async function scheduleGet(env) { return getJSON(env, "schedule", { sleep: null, shifts: {} }); }
+function cleanShift(x) {
+  const type = String(x.type || "").toLowerCase();
+  if (!SHIFT_TYPES.includes(type)) throw new Error("diensttype moet vroeg, dag, laat, nacht of vrij zijn");
+  const o = { type };
+  for (const k of ["start", "end"]) if (x[k]) { if (!/^\d{1,2}:\d{2}$/.test(x[k])) throw new Error(k + " als HH:MM"); o[k] = x[k].padStart(5, "0"); }
+  return o;
+}
+function shiftsAround(sch, date, before, after) {
+  const out = [];
+  for (let i = -before; i <= after; i++) { const d = new Date(date + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + i); const ds = d.toISOString().slice(0, 10); if (sch.shifts[ds]) out.push({ date: ds, ...sch.shifts[ds] }); }
+  return out;
+}
+/* meerdere pijnchecks per dag: pijn per moment, 'pain' = hoogste per plek */
+function mergePain(entry) {
+  const by = entry.painBy || {};
+  const m = {};
+  for (const v of Object.values(by)) for (const [k, n] of Object.entries(v)) m[k] = Math.max(m[k] || 0, n);
+  if (Object.keys(m).length) entry.pain = m; else if (entry.painBy) delete entry.pain;
+  return entry;
+}
 async function wellnessAll(env) { return getJSON(env, "wellness", {}); }
 async function foodDoneAll(env) { return getJSON(env, "fooddone", {}); }
 async function nutritionAverages(env, today, days) {
@@ -479,6 +570,7 @@ async function daySummary(env, state, date) {
   const meas = (await measureAll(env))[date] || null;
   const well = (await wellnessAll(env))[date] || null;
   const fdone = !!(await foodDoneAll(env))[date];
+  const sch = await scheduleGet(env);
   return {
     date,
     appData: d ? "ok" : "geen app-gegevens voor deze dag (app niet geopend of ouder dan 14 dagen)",
@@ -492,6 +584,8 @@ async function daySummary(env, state, date) {
     measurement: meas,
     recovery: well || "geen herstelcheck ingevuld",
     foodLogComplete: fdone,
+    sleepPlanTonight: await (async () => { const sl = await sleepGet(env); const p = sl.plans[date]; if (!p) return "geen wektijd voor morgen ingevuld"; const b = bedtime(p, sl.needH, date); return { wake: p.wake, wakeDate: b.wakeDate, bedtime: b.bed, sleepNeedHours: p.needH || sl.needH, by: p.by }; })(),
+    workShift: sch.shifts[date] || "geen dienst ingevuld", shiftsAround: shiftsAround(sch, date, 1, 2), sleepWindow: sch.sleep,
     eaten: { kcal: Math.round(t.kcal), protein_g: t.p, carbs_g: t.c, fat_g: t.f, meals: food.map((f) => ({ id: f.id, time: f.time, name: f.name, kcal: f.kcal, protein_g: f.p })) },
     remaining: tg ? { kcal: tg.kcal - Math.round(t.kcal), protein_g: r1(tg.protein_g - t.p), carbs_g: tg.carbs_g != null ? r1(tg.carbs_g - t.c) : undefined, fat_g: tg.fat_g != null ? r1(tg.fat_g - t.f) : undefined }
       : en ? { kcal: en.target - Math.round(t.kcal), protein_g: r1(en.protein - t.p) } : null,
@@ -539,6 +633,7 @@ async function callTool(env, name, args) {
     }
     const out = { days, upcoming: (state && state.upcoming) || [], running: state && state.run, activeProgram: state && state.activeProgram, fasting: state && state.fast,
       nutritionTargets: (await targetsGet(env)).targets, measurementTrend: measureTrend(await measureAll(env), now.date), complaints: state && state.complaints,
+      workShiftsNext7d: shiftsAround(await scheduleGet(env), now.date, 0, 7),
       nutrition7d: await nutritionAverages(env, now.date, 7), nutrition28d: await nutritionAverages(env, now.date, 28),
       recovery7d: Object.entries(await wellnessAll(env)).filter(([d]) => d > localParts(tz, new Date(Date.now() - 7 * 864e5)).date).sort().map(([d, v]) => ({ date: d, ...v })) };
     return { text: JSON.stringify(out), data: out };
@@ -595,14 +690,79 @@ async function callTool(env, name, args) {
     const sum = await daySummary(env, state, date);
     return { text: `Bijgewerkt: ${e.name} — ${e.kcal} kcal (was ${old.kcal}). Vandaag: ${sum.eaten.kcal} kcal.`, data: { meal: e, before: old, day: sum } };
   }
+  if (name === "set_work_schedule") {
+    const sch = await scheduleGet(env);
+    if (args.sleep_window) {
+      const w = args.sleep_window;
+      if (!/^\d{1,2}:\d{2}$/.test(w.from || "") || !/^\d{1,2}:\d{2}$/.test(w.to || "")) throw new Error("slaapvenster als from/to HH:MM");
+      sch.sleep = { from: w.from.padStart(5, "0"), to: w.to.padStart(5, "0") };
+    }
+    let n = 0;
+    for (const x of Array.isArray(args.shifts) ? args.shifts.slice(0, 62) : []) {
+      const ds = dateArg(x.date);
+      if (x.type === "wissen" || x.clear) delete sch.shifts[ds]; else sch.shifts[ds] = { ...cleanShift(x), by: "DOT" };
+      n++;
+    }
+    if (!n && !args.sleep_window) throw new Error("niets opgegeven");
+    const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    for (const d of Object.keys(sch.shifts)) if (d < cutoff) delete sch.shifts[d];
+    sch.ts = Date.now();
+    await putJSON(env, "schedule", sch);
+    return { text: `Rooster bijgewerkt (${n} dag${n === 1 ? "" : "en"}${args.sleep_window ? ", slaapvenster" : ""}). De app toont het bij de planning.`, data: sch };
+  }
+  if (name === "set_wake_time") {
+    const sl = await sleepGet(env);
+    if (args.sleep_need_hours != null) { const n = num(args.sleep_need_hours); if (n < 6 || n > 10) throw new Error("slaapbehoefte 6–10 uur"); sl.needH = r1(n); }
+    if (args.ask_time) { if (!/^\d{1,2}:\d{2}$/.test(args.ask_time)) throw new Error("ask_time als HH:MM"); sl.ask = args.ask_time.padStart(5, "0"); }
+    let b = null;
+    if (args.wake) {
+      if (!/^\d{1,2}:\d{2}$/.test(args.wake)) throw new Error("wake als HH:MM");
+      const date = args.night_of ? dateArg(args.night_of) : localParts(tz).date;
+      sl.plans[date] = { wake: args.wake.padStart(5, "0"), by: "DOT", ts: Date.now() };
+      b = bedtime(sl.plans[date], sl.needH, date);
+    }
+    for (const d of Object.keys(sl.plans)) if (d < numDay(dayNum(localParts(tz).date) - 30)) delete sl.plans[d];
+    await putJSON(env, "sleep", sl);
+    return { text: b ? `Wekker ${args.wake} → naar bed om ${b.bed} (${sl.needH} uur slaap). De app stuurt 30 minuten vooraf en op bedtijd een melding.` : "Slaapinstellingen opgeslagen.", data: { ...sl, bedtime: b && b.bed } };
+  }
+  if (name === "get_work_schedule") {
+    const sch = await scheduleGet(env);
+    const today = localParts(tz).date;
+    const out = { sleepWindow: sch.sleep, shifts: shiftsAround(sch, today, 7, 28) };
+    return { text: JSON.stringify(out), data: out };
+  }
+  if (name === "adjust_session") {
+    const t = state && state.training;
+    const act = args.action;
+    if (act === "move") {
+      const from = dateArg(args.from_date), to = dateArg(args.to_date);
+      if (from === to) throw new Error("from_date en to_date zijn gelijk");
+      const a = await addAdj(env, { id: crypto.randomUUID().slice(0, 8), type: "move", from, to, reason: String(args.reason || "").slice(0, 300), at: Date.now(), by: "DOT" });
+      return { text: `Training van ${from} verplaatst naar ${to} (${a.id}). Terugdraaien kan met undo_adjustment.`, data: a };
+    }
+    if (act === "swap_exercise" || act === "skip_exercise") {
+      const ns = t && t.nextSession;
+      if (!ns) throw new Error("volgende krachtsessie onbekend — open de app één keer");
+      if (t.exerciseNames && !t.exerciseNames.includes(args.exercise_name)) throw new Error("oefening niet gevonden; gebruik de exacte naam uit get_training_plan");
+      const changes = act === "skip_exercise" ? { skip: true } : { replace_with: String(args.replace_with || "").slice(0, 120), replace_howto: String(args.replace_howto || "").slice(0, 800) };
+      if (act === "swap_exercise" && !changes.replace_with) throw new Error("replace_with ontbreekt");
+      if (args.replace_equipment) changes.replace_equipment = String(args.replace_equipment);
+      const a = await addAdj(env, { id: crypto.randomUUID().slice(0, 8), type: "exercise", program: t.program.id, exercise: String(args.exercise_name).slice(0, 120),
+        fromWeek: ns.week, toWeek: ns.week, day: ns.dayIndex, oneSession: true, changes, reason: String(args.reason || "").slice(0, 300), at: Date.now(), by: "DOT" });
+      return { text: `Alleen voor de volgende sessie (week ${ns.week}, ${ns.label || "dag " + (ns.dayIndex + 1)}): ${a.exercise} ${act === "skip_exercise" ? "overgeslagen" : "→ " + changes.replace_with} (${a.id}).`, data: a };
+    }
+    throw new Error("action moet move, swap_exercise of skip_exercise zijn");
+  }
   if (name === "log_recovery") {
     const date = dateArg(args.date);
     const e = cleanWellness(args);
     if (!Object.keys(e).length) throw new Error("niets opgegeven");
     const all = await wellnessAll(env);
     const prev = all[date] || {};
-    all[date] = { ...prev, ...e, pain: { ...(prev.pain || {}), ...(e.pain || {}) }, by: "DOT", ts: Date.now() };
-    if (!Object.keys(all[date].pain).length) delete all[date].pain;
+    const painBy = { ...(prev.painBy || {}) };
+    if (e.pain) painBy[e.pain_moment || "ochtend"] = e.pain;
+    all[date] = mergePain({ ...prev, ...e, painBy, by: "DOT", ts: Date.now() });
+    if (!Object.keys(all[date].painBy).length) delete all[date].painBy;
     await putJSON(env, "wellness", all);
     return { text: `Herstelcheck opgeslagen voor ${date}. ${UNDO_NOTE}`, data: all[date] };
   }
@@ -673,7 +833,7 @@ async function mcpMessage(env, msg) {
         protocolVersion: (params && params.protocolVersion) || "2025-06-18",
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. Herstel en pijn: log_recovery; bij pijn ≥4 of slecht herstel eerst belasting omlaag. Corrigeer maaltijden met update_meal in plaats van opnieuw te loggen. Krachtprogressie: get_exercise_history. De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
+        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. Herstel en pijn: log_recovery; bij pijn ≥4 of slecht herstel eerst belasting omlaag. Corrigeer maaltijden met update_meal in plaats van opnieuw te loggen. Krachtprogressie: get_exercise_history. Hij werkt wisseldiensten (KNMI): plan training, eetvenster en herinneringen rond zijn rooster (get_work_schedule / set_work_schedule); na een nachtdienst geen zware training. Eén training verplaatsen of één oefening eenmalig vervangen: adjust_session, na zijn akkoord. Je kunt zijn agenda inzien: neem zijn diensten zelf over met set_work_schedule (alleen dienst + tijden), zet de wektijd met set_wake_time op basis van de dienst van morgen, en stel voor trainingen te verplaatsen naar dagen waarop het past (bv. niet na een nachtdienst, kracht op vrije of vroege dagen). De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
       });
     }
     if (isNote) return null;
@@ -776,10 +936,36 @@ async function handleApi(req, env, url) {
     const b = await req.json();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b && b.date || "")) return json({ error: "datum ongeldig" }, 400);
     const all = await wellnessAll(env);
-    if (b.entry) { try { all[b.date] = { ...cleanWellness(b.entry), by: "app", ts: Date.now() }; } catch (x) { return json({ error: String(x.message || x) }, 400); } }
+    if (b.entry) { try { const e = cleanWellness(b.entry); const pb = {}; if (b.entry.painBy && typeof b.entry.painBy === "object") for (const [m, v] of Object.entries(b.entry.painBy)) pb[m] = cleanWellness({ pain: v }).pain || {};
+      all[b.date] = mergePain({ ...e, painBy: Object.keys(pb).length ? pb : undefined, by: "app", ts: Date.now() }); } catch (x) { return json({ error: String(x.message || x) }, 400); } }
     else delete all[b.date];
     await putJSON(env, "wellness", all);
     return json({ ok: true, entry: all[b.date] || null });
+  }
+  if (p === "/api/sleep" && req.method === "GET") return json(await sleepGet(env));
+  if (p === "/api/sleep" && req.method === "POST") {
+    const b = await req.json();
+    const sl = await sleepGet(env);
+    if (b.needH != null) { const n = Number(b.needH); if (n >= 6 && n <= 10) sl.needH = Math.round(n * 10) / 10; }
+    if (b.ask && /^\d{2}:\d{2}$/.test(b.ask)) sl.ask = b.ask;
+    if (b.date && /^\d{4}-\d{2}-\d{2}$/.test(b.date)) { if (b.wake && /^\d{2}:\d{2}$/.test(b.wake)) sl.plans[b.date] = { wake: b.wake, by: "jij", ts: Date.now() }; else delete sl.plans[b.date]; }
+    await putJSON(env, "sleep", sl);
+    return json(sl);
+  }
+  if (p === "/api/schedule" && req.method === "GET") return json(await scheduleGet(env));
+  if (p === "/api/schedule" && req.method === "POST") {
+    const b = await req.json();
+    const sch = await scheduleGet(env);
+    try {
+      if (b.sleep !== undefined) sch.sleep = b.sleep && /^\d{2}:\d{2}$/.test(b.sleep.from) && /^\d{2}:\d{2}$/.test(b.sleep.to) ? { from: b.sleep.from, to: b.sleep.to } : null;
+      for (const [ds, x] of Object.entries(b.shifts || {})) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) continue;
+        if (!x) delete sch.shifts[ds]; else sch.shifts[ds] = { ...cleanShift(x), by: "app" };
+      }
+    } catch (x) { return json({ error: String(x.message || x) }, 400); }
+    sch.ts = Date.now();
+    await putJSON(env, "schedule", sch);
+    return json(sch);
   }
   if (p === "/api/fooddone" && req.method === "POST") {
     const b = await req.json();
@@ -801,6 +987,14 @@ async function handleApi(req, env, url) {
     const v = { targets: t, ts: Date.now() };
     await putJSON(env, "targets", v);
     return json(v);
+  }
+  if (p === "/api/adjust" && req.method === "POST") {
+    const b = await req.json();
+    if (!b || b.type !== "move" || !/^\d{4}-\d{2}-\d{2}$/.test(b.from || "") || !/^\d{4}-\d{2}-\d{2}$/.test(b.to || "") || b.from === b.to) return json({ error: "ongeldig" }, 400);
+    const list = (await adjList(env)).filter((x) => !(x.type === "move" && (x.from === b.from || x.to === b.to)));
+    const a = { id: crypto.randomUUID().slice(0, 8), type: "move", from: b.from, to: b.to, reason: String(b.reason || "").slice(0, 300), at: Date.now(), by: "jij" };
+    list.push(a); await putJSON(env, "adj", list.slice(-100));
+    return json(a);
   }
   if (p.startsWith("/api/adjust/") && req.method === "DELETE") { await removeAdj(env, decodeURIComponent(p.slice(12))); return json({ ok: true }); }
   if (p === "/api/push" && req.method === "POST") {

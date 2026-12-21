@@ -219,3 +219,52 @@ test("herstelcheck, dag compleet, dubbel-check, maaltijd corrigeren en geschiede
   const h = (await tool("get_exercise_history", { exercise: "leg press" })).structuredContent;
   assert.equal(h.sessions.length, 1);
 });
+
+test("werkrooster, pijn per moment en één sessie aanpassen", async () => {
+  const env = makeEnv();
+  const tool = async (name, args) => (await mcp(env, "tools/call", { name, arguments: args })).result;
+  const today = localParts("Europe/Amsterdam").date;
+  assert.equal((await tool("set_work_schedule", { shifts: [{ date: today, type: "zwemmen" }] })).isError, true);
+  await tool("set_work_schedule", { shifts: [{ date: today, type: "nacht", start: "23:00", end: "7:00" }], sleep_window: { from: "23:30", to: "07:00" } });
+  const ws = (await tool("get_work_schedule", {})).structuredContent;
+  assert.equal(ws.shifts[0].end, "07:00"); assert.equal(ws.sleepWindow.from, "23:30");
+  const day = (await tool("get_day_summary", {})).structuredContent;
+  assert.equal(day.workShift.type, "nacht");
+  await call(env, "/api/schedule", { method: "POST", body: { shifts: { [today]: null } } });
+  assert.equal((await tool("get_work_schedule", {})).structuredContent.shifts.length, 0);
+  // pijn per moment
+  await tool("log_recovery", { pain: { knie: 2 }, pain_moment: "ochtend" });
+  await tool("log_recovery", { pain: { knie: 5, onderarm: 1 }, pain_moment: "na training" });
+  const w = (await tool("get_day_summary", {})).structuredContent.recovery;
+  assert.equal(w.pain.knie, 5); assert.equal(w.painBy.ochtend.knie, 2);
+  // sessie
+  await call(env, "/api/state", { method: "POST", body: { days: [], training: { program: { id: "opbouw", currentWeek: 1 }, exerciseNames: ["Leg press"], nextSession: { week: 1, dayIndex: 1, label: "Fullbody B" } } } });
+  const sw = (await tool("adjust_session", { action: "swap_exercise", exercise_name: "Leg press", replace_with: "Spanish squat", reason: "knie" })).structuredContent;
+  assert.equal(sw.day, 1); assert.equal(sw.toWeek, 1); assert.ok(sw.oneSession);
+  const mv = (await tool("adjust_session", { action: "move", from_date: "2026-12-21", to_date: "2026-12-22", reason: "nachtdienst" })).structuredContent;
+  assert.equal(mv.type, "move");
+  assert.equal((await tool("adjust_session", { action: "swap_exercise", exercise_name: "Bestaat niet", replace_with: "x", reason: "x" })).isError, true);
+});
+
+test("nachtrust: wektijd → bedtijd-meldingen en avondvraag", async () => {
+  const env = makeEnv();
+  const ua = crypto.createECDH("prime256v1"); ua.generateKeys();
+  const sub = { endpoint: "https://push.example.test/zz", keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: crypto.randomBytes(16).toString("base64url") } };
+  await call(env, "/api/push", { method: "POST", body: { sub, fast: { on: false }, tz: "Europe/Amsterdam" } });
+  await call(env, "/api/sleep", { method: "POST", body: { date: "2026-12-21", wake: "06:30" } });
+  const r = (await mcp(env, "tools/call", { name: "set_wake_time", arguments: { wake: "05:15", night_of: "2026-12-23", sleep_need_hours: 7.5 } })).result.structuredContent;
+  assert.equal(r.bedtime, "21:45");
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => new Response(null, { status: 201 });
+  try {
+    // 7,5 u: bed 23:00, melding 22:30 lokaal = 21:30Z
+    assert.deepEqual(await cron(env, new Date("2026-12-21T21:30:30Z")), [["slaap30:2026-12-21", 201]]);
+    assert.deepEqual(await cron(env, new Date("2026-12-21T22:00:30Z")), [["slaap:2026-12-21", 201]]);
+    assert.deepEqual(await cron(env, new Date("2026-12-21T22:01:30Z")), []);
+    // geen plan voor 22-12 → om 20:30 de vraag
+    assert.deepEqual(await cron(env, new Date("2026-12-22T19:31:00Z")), [["slaapvraag:2026-12-22", 201]]);
+    // na middernacht naar bed (wekker 10:00 → bed 02:30)
+    await call(env, "/api/sleep", { method: "POST", body: { date: "2026-12-24", wake: "10:00" } });
+    assert.deepEqual(await cron(env, new Date("2026-12-25T01:30:10Z")), [["slaap:2026-12-24", 201]]);
+  } finally { globalThis.fetch = orig; }
+});
