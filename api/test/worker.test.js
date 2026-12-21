@@ -182,3 +182,40 @@ test("metingen en voedingsdoelen: DOT schrijft, app leest en overschrijft", asyn
   t = await call(env, "/api/targets").then((x) => x.json());
   assert.equal(t.targets, null);
 });
+
+test("herstelcheck, dag compleet, dubbel-check, maaltijd corrigeren en geschiedenis", async () => {
+  const env = makeEnv();
+  const tool = async (name, args) => (await mcp(env, "tools/call", { name, arguments: args })).result;
+  const today = localParts("Europe/Amsterdam").date;
+  // dubbel-check
+  const it = [{ name: "Kwark", grams: 250, kcal: 160, protein_g: 25, carbs_g: 10, fat_g: 1 }];
+  const a = (await tool("log_meal", { meal_name: "Kwark", items: it, time: "12:30" })).structuredContent;
+  const dup = (await tool("log_meal", { meal_name: "Kwark", items: it, time: "12:40" })).structuredContent;
+  assert.ok(dup.duplicateOf);
+  const forced = (await tool("log_meal", { meal_name: "Kwark", items: it, time: "12:40", force: true })).structuredContent;
+  assert.ok(forced.logged);
+  // corrigeren
+  const id = a.logged.id;
+  const up = (await tool("update_meal", { id, items: [{ name: "Kwark", grams: 400, kcal: 256, protein_g: 40, carbs_g: 16, fat_g: 2 }] })).structuredContent;
+  assert.equal(up.meal.kcal, 256); assert.equal(up.before.kcal, 160);
+  assert.equal(up.day.eaten.kcal, 256 + 160);
+  // herstel
+  assert.equal((await tool("log_recovery", { sleep_quality: 9 })).isError, true);
+  await tool("log_recovery", { sleep_hours: 6.5, sleep_quality: 3, energy: 2, pain: { knie: 4 }, pain_moment: "ochtend" });
+  await call(env, "/api/wellness", { method: "POST", body: { date: "2026-12-20", entry: { sleep_hours: 8, energy: 4 } } });
+  const w = await call(env, "/api/wellness").then((x) => x.json());
+  assert.equal(w.wellness[today].pain.knie, 4); assert.equal(w.wellness["2026-12-20"].by, "app");
+  const day = (await tool("get_day_summary", {})).structuredContent;
+  assert.equal(day.recovery.energy, 2); assert.equal(day.foodLogComplete, false);
+  // dag compleet + gemiddelden
+  await tool("set_food_log_complete", {});
+  const wk = (await tool("get_week_summary", {})).structuredContent;
+  assert.equal(wk.nutrition7d.completeDays, 1); assert.equal(wk.nutrition7d.avg.kcal, 416);
+  assert.ok(wk.recovery7d.length >= 1);
+  await call(env, "/api/fooddone", { method: "POST", body: { date: today, complete: false } });
+  assert.equal((await tool("get_week_summary", {})).structuredContent.nutrition7d.completeDays, 0);
+  // geschiedenis uit de app-state
+  await call(env, "/api/state", { method: "POST", body: { days: [], history: [{ date: today, exercise: "Leg press (feet high)", sets: "60kg×12, 60kg×12" }, { date: today, exercise: "Lat pulldown", sets: "40kg×12" }] } });
+  const h = (await tool("get_exercise_history", { exercise: "leg press" })).structuredContent;
+  assert.equal(h.sessions.length, 1);
+});

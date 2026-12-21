@@ -4,7 +4,7 @@
 // 3) MCP-server (ChatGPT-plugin) zodat DOT eten kan loggen en je dag kan lezen.
 
 const ALLOWED_ORIGINS = ["https://turbonicoo.github.io"];
-const SERVER_INFO = { name: "muscle-screamer", title: "Muscle Screamer", version: "1.1.0" };
+const SERVER_INFO = { name: "muscle-screamer", title: "Muscle Screamer", version: "1.2.0" };
 
 /* ---------------- hulpfuncties ---------------- */
 const enc = new TextEncoder();
@@ -80,6 +80,11 @@ async function deleteFood(env, id) {
     if (i >= 0) { day.splice(i, 1); await putJSON(env, "food:" + d, day); return true; }
   }
   return false;
+}
+async function findFood(env, id) {
+  const idx = await foodDays(env);
+  for (const d of idx.slice(-120).reverse()) { const e = (await foodForDate(env, d)).find((x) => x.id === id); if (e) return e; }
+  return null;
 }
 function cleanItem(it) {
   return {
@@ -192,6 +197,44 @@ export async function cron(env, now = new Date()) {
 /* ---------------- MCP (ChatGPT-plugin) ---------------- */
 const TOOLS = [
   {
+    name: "update_meal", title: "Maaltijd corrigeren",
+    description: "Pas een eerder gelogde maaltijd aan (portie, producten, naam, tijd of datum) zonder opnieuw te loggen. Geef bij items de volledige nieuwe lijst. Gebruik list_meals voor het id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" }, meal_name: { type: "string" }, date: { type: "string" }, time: { type: "string" }, note: { type: "string" },
+        items: { type: "array", items: { type: "object", properties: { name: { type: "string" }, grams: { type: "number" }, kcal: { type: "number" }, protein_g: { type: "number" }, carbs_g: { type: "number" }, fat_g: { type: "number" } }, required: ["name", "grams", "kcal", "protein_g", "carbs_g", "fat_g"] } },
+      },
+      required: ["id"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "log_recovery", title: "Herstel- en pijncheck opslaan",
+    description: "Sla herstel en pijn van een dag op: slaapuren, slaapkwaliteit (1–5), energie (1–5), spierpijn (0–10), stress (1–5) en pijn per plek (0–10: knie, onderarm, schouder, onderrug, anders) met het moment. De app toont het op het startscherm; gebruik dit om opbouw te pauzeren of te verlagen.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        date: { type: "string" }, sleep_hours: { type: "number" }, sleep_quality: { type: "integer" }, energy: { type: "integer" }, soreness: { type: "integer" }, stress: { type: "integer" },
+        pain: { type: "object", properties: { knie: { type: "integer" }, onderarm: { type: "integer" }, schouder: { type: "integer" }, onderrug: { type: "integer" }, anders: { type: "integer" } } },
+        pain_moment: { type: "string", enum: ["ochtend", "tijdens training", "na training", "avond"] }, note: { type: "string" },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "set_food_log_complete", title: "Dag volledig gelogd",
+    description: "Markeer een dag als volledig gelogd (alles gegeten staat erin), of haal die markering weg met complete=false. Gemiddelden in get_week_summary tellen alleen volledige dagen.",
+    inputSchema: { type: "object", properties: { date: { type: "string" }, complete: { type: "boolean" } } },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_exercise_history", title: "Trainingsgeschiedenis per oefening",
+    description: "Werkelijk gelogde werksets (gewicht×reps) van de laatste 1–12 weken, per oefening en datum. Filter op (deel van) de oefeningnaam. Gebruik dit om krachtprogressie te beoordelen.",
+    inputSchema: { type: "object", properties: { exercise: { type: "string" }, weeks: { type: "integer" } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: "log_measurement", title: "Meting opslaan",
     description: "Sla een lichaamsmeting op in de Muscle Screamer-app, bv. uit een screenshot van een slimme weegschaal of een opgegeven buikomtrek. Geef alleen velden door die je echt kent; laat de rest weg. Bestaande waarden van dezelfde dag blijven staan.",
     inputSchema: {
@@ -246,6 +289,7 @@ const TOOLS = [
         date: { type: "string", description: "YYYY-MM-DD; weglaten = vandaag" },
         time: { type: "string", description: "HH:MM lokale tijd; weglaten = nu" },
         note: { type: "string", description: "Optioneel: hoe zeker de schatting is, aannames (olie, saus)" },
+        force: { type: "boolean", description: "true = toch opslaan als het op een dubbele invoer lijkt (bv. echt een tweede portie)" },
       },
       required: ["items"],
     },
@@ -380,6 +424,36 @@ async function putMeasure(env, date, entry, by) {
   await putJSON(env, "measure", all);
   return all[date] || null;
 }
+/* ---------- herstel- & pijncheck, dag compleet ---------- */
+const PAIN_AREAS = ["knie", "onderarm", "schouder", "onderrug", "anders"];
+function cleanWellness(e) {
+  const o = {};
+  const rng = (k, lo, hi) => { if (e[k] == null || e[k] === "") return; const v = num(e[k]); if (v < lo || v > hi) throw new Error(`${k} moet tussen ${lo} en ${hi} liggen`); o[k] = r1(v); };
+  rng("sleep_hours", 0, 16); rng("sleep_quality", 1, 5); rng("energy", 1, 5); rng("soreness", 0, 10); rng("stress", 1, 5);
+  if (e.pain && typeof e.pain === "object") {
+    const p = {};
+    for (const a of PAIN_AREAS) if (e.pain[a] != null && e.pain[a] !== "") { const v = num(e.pain[a]); if (v < 0 || v > 10) throw new Error("pijn 0–10"); p[a] = Math.round(v); }
+    if (Object.keys(p).length) o.pain = p;
+  }
+  if (e.pain_moment && ["ochtend", "tijdens training", "na training", "avond"].includes(e.pain_moment)) o.pain_moment = e.pain_moment;
+  if (e.note) o.note = String(e.note).slice(0, 300);
+  return o;
+}
+async function wellnessAll(env) { return getJSON(env, "wellness", {}); }
+async function foodDoneAll(env) { return getJSON(env, "fooddone", {}); }
+async function nutritionAverages(env, today, days) {
+  const done = await foodDoneAll(env);
+  const out = { days, completeDays: 0, avg: null };
+  const sums = { kcal: 0, p: 0, c: 0, f: 0 };
+  for (let i = 0; i < days; i++) {
+    const d = new Date(today + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - i); const ds = d.toISOString().slice(0, 10);
+    if (!done[ds]) continue;
+    const t = totals(await foodForDate(env, ds));
+    out.completeDays++; sums.kcal += t.kcal; sums.p += t.p; sums.c += t.c; sums.f += t.f;
+  }
+  if (out.completeDays) { const n = out.completeDays; out.avg = { kcal: Math.round(sums.kcal / n), protein_g: r1(sums.p / n), carbs_g: r1(sums.c / n), fat_g: r1(sums.f / n) }; }
+  return out;
+}
 async function targetsGet(env) { return getJSON(env, "targets", { targets: null, ts: 0 }); }
 function avg(a) { return a.length ? r1(a.reduce((x, y) => x + y, 0) / a.length) : null; }
 function measureTrend(all, today) {
@@ -403,6 +477,8 @@ async function daySummary(env, state, date) {
   const en = d && d.energy;
   const tg = (await targetsGet(env)).targets;
   const meas = (await measureAll(env))[date] || null;
+  const well = (await wellnessAll(env))[date] || null;
+  const fdone = !!(await foodDoneAll(env))[date];
   return {
     date,
     appData: d ? "ok" : "geen app-gegevens voor deze dag (app niet geopend of ouder dan 14 dagen)",
@@ -414,6 +490,8 @@ async function daySummary(env, state, date) {
       : en ? { kcal: en.target, protein_g: en.protein, goal: en.goal === "af" ? "afvallen" : en.goal === "aan" ? "spiermassa" : "onderhoud", source: "automatisch berekend uit profiel" }
       : "nog geen doelen — stel ze in met set_nutrition_targets",
     measurement: meas,
+    recovery: well || "geen herstelcheck ingevuld",
+    foodLogComplete: fdone,
     eaten: { kcal: Math.round(t.kcal), protein_g: t.p, carbs_g: t.c, fat_g: t.f, meals: food.map((f) => ({ id: f.id, time: f.time, name: f.name, kcal: f.kcal, protein_g: f.p })) },
     remaining: tg ? { kcal: tg.kcal - Math.round(t.kcal), protein_g: r1(tg.protein_g - t.p), carbs_g: tg.carbs_g != null ? r1(tg.carbs_g - t.c) : undefined, fat_g: tg.fat_g != null ? r1(tg.fat_g - t.f) : undefined }
       : en ? { kcal: en.target - Math.round(t.kcal), protein_g: r1(en.protein - t.p) } : null,
@@ -434,6 +512,10 @@ async function callTool(env, name, args) {
     const time = /^\d{1,2}:\d{2}$/.test(args.time || "") ? args.time.padStart(5, "0") : (date === now.date ? now.time : "12:30");
     if (!Array.isArray(args.items) || !args.items.length) throw new Error("items is verplicht");
     const entry = cleanEntry({ name: args.meal_name, items: args.items, date, time, ts: zonedTs(tz, date, time), src: "dot", note: args.note });
+    if (args.force !== true) {
+      const dup = (await foodForDate(env, date)).find((f) => f.name.toLowerCase() === entry.name.toLowerCase() && Math.abs(f.kcal - entry.kcal) <= Math.max(10, entry.kcal * 0.05) && Math.abs(hm(f.time) - hm(time)) <= 30);
+      if (dup) return { text: `Niet opgeslagen: lijkt een dubbele invoer van "${dup.name}" (${dup.kcal} kcal om ${dup.time}, id ${dup.id}). Gebruik update_meal om die te corrigeren, of log_meal met force=true als het echt een tweede portie is.`, data: { duplicateOf: dup } };
+    }
     await saveFood(env, entry);
     const sum = await daySummary(env, state, date);
     const warn = inFast(state && state.fast, hm(time)) ? `Let op: ${time} valt in je vastenvenster (${state.fast.start}–${state.fast.end}).` : null;
@@ -452,11 +534,13 @@ async function callTool(env, name, args) {
     for (let i = 6; i >= 0; i--) {
       const d = localParts(tz, new Date(Date.now() - i * 864e5)).date;
       const s = await daySummary(env, state, d);
-      days.push({ date: d, planned: s.planned && s.planned.title, strengthSets: s.strength.length, cardio: s.cardio, steps: s.steps, stepsTarget: s.stepsTarget,
+      days.push({ date: d, foodLogComplete: s.foodLogComplete, recovery: typeof s.recovery === "object" ? s.recovery : null, planned: s.planned && s.planned.title, strengthSets: s.strength.length, cardio: s.cardio, steps: s.steps, stepsTarget: s.stepsTarget,
         burnedKcal: s.energyEstimateKcal && s.energyEstimateKcal.total, targetKcal: s.targets && s.targets.kcal, eatenKcal: s.eaten.kcal, protein_g: s.eaten.protein_g });
     }
     const out = { days, upcoming: (state && state.upcoming) || [], running: state && state.run, activeProgram: state && state.activeProgram, fasting: state && state.fast,
-      nutritionTargets: (await targetsGet(env)).targets, measurementTrend: measureTrend(await measureAll(env), now.date), complaints: state && state.complaints };
+      nutritionTargets: (await targetsGet(env)).targets, measurementTrend: measureTrend(await measureAll(env), now.date), complaints: state && state.complaints,
+      nutrition7d: await nutritionAverages(env, now.date, 7), nutrition28d: await nutritionAverages(env, now.date, 28),
+      recovery7d: Object.entries(await wellnessAll(env)).filter(([d]) => d > localParts(tz, new Date(Date.now() - 7 * 864e5)).date).sort().map(([d, v]) => ({ date: d, ...v })) };
     return { text: JSON.stringify(out), data: out };
   }
   if (name === "get_training_plan") {
@@ -498,6 +582,45 @@ async function callTool(env, name, args) {
   if (name === "undo_adjustment") {
     const ok = await removeAdj(env, String(args.id || ""));
     return { text: ok ? "Teruggedraaid." : "Niet gevonden.", data: { removed: ok } };
+  }
+  if (name === "update_meal") {
+    const old = await findFood(env, String(args.id || ""));
+    if (!old) throw new Error("maaltijd niet gevonden — gebruik list_meals voor het id");
+    const date = args.date ? dateArg(args.date) : old.date;
+    const time = /^\d{1,2}:\d{2}$/.test(args.time || "") ? args.time.padStart(5, "0") : old.time;
+    const e = cleanEntry({ ...old, id: old.id, name: args.meal_name || old.name, items: Array.isArray(args.items) && args.items.length ? args.items : old.items,
+      date, time, ts: zonedTs(tz, date, time), src: old.src, note: args.note != null ? args.note : old.note });
+    if (date !== old.date) await deleteFood(env, old.id);
+    await saveFood(env, e);
+    const sum = await daySummary(env, state, date);
+    return { text: `Bijgewerkt: ${e.name} — ${e.kcal} kcal (was ${old.kcal}). Vandaag: ${sum.eaten.kcal} kcal.`, data: { meal: e, before: old, day: sum } };
+  }
+  if (name === "log_recovery") {
+    const date = dateArg(args.date);
+    const e = cleanWellness(args);
+    if (!Object.keys(e).length) throw new Error("niets opgegeven");
+    const all = await wellnessAll(env);
+    const prev = all[date] || {};
+    all[date] = { ...prev, ...e, pain: { ...(prev.pain || {}), ...(e.pain || {}) }, by: "DOT", ts: Date.now() };
+    if (!Object.keys(all[date].pain).length) delete all[date].pain;
+    await putJSON(env, "wellness", all);
+    return { text: `Herstelcheck opgeslagen voor ${date}. ${UNDO_NOTE}`, data: all[date] };
+  }
+  if (name === "set_food_log_complete") {
+    const date = dateArg(args.date);
+    const done = await foodDoneAll(env);
+    if (args.complete === false) delete done[date]; else done[date] = Date.now();
+    await putJSON(env, "fooddone", done);
+    return { text: `${date} is ${args.complete === false ? "niet meer" : ""} gemarkeerd als volledig gelogd.`, data: { date, complete: args.complete !== false } };
+  }
+  if (name === "get_exercise_history") {
+    const h = (state && state.history) || [];
+    const q = String(args.exercise || "").toLowerCase();
+    const weeks = Number.isInteger(args.weeks) ? Math.max(1, Math.min(12, args.weeks)) : 12;
+    const from = localParts(tz, new Date(Date.now() - weeks * 7 * 864e5)).date;
+    const list = h.filter((x) => x.date >= from && (!q || x.exercise.toLowerCase().includes(q)));
+    const out = { weeks, sessions: list, note: h.length ? "sets als gewicht×reps; warming-up wordt niet gelogd, alleen werksets" : "nog geen geschiedenis ontvangen — open de app één keer" };
+    return { text: JSON.stringify(out), data: out };
   }
   if (name === "log_measurement") {
     const date = dateArg(args.date);
@@ -550,7 +673,7 @@ async function mcpMessage(env, msg) {
         protocolVersion: (params && params.protocolVersion) || "2025-06-18",
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
+        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. Herstel en pijn: log_recovery; bij pijn ≥4 of slecht herstel eerst belasting omlaag. Corrigeer maaltijden met update_meal in plaats van opnieuw te loggen. Krachtprogressie: get_exercise_history. De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
       });
     }
     if (isNote) return null;
@@ -648,6 +771,24 @@ async function handleApi(req, env, url) {
     return json({ ok: true, entry: null });
   }
   if (p === "/api/targets" && req.method === "GET") return json(await targetsGet(env));
+  if (p === "/api/wellness" && req.method === "GET") return json({ wellness: await wellnessAll(env), fooddone: await foodDoneAll(env) });
+  if (p === "/api/wellness" && req.method === "POST") {
+    const b = await req.json();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b && b.date || "")) return json({ error: "datum ongeldig" }, 400);
+    const all = await wellnessAll(env);
+    if (b.entry) { try { all[b.date] = { ...cleanWellness(b.entry), by: "app", ts: Date.now() }; } catch (x) { return json({ error: String(x.message || x) }, 400); } }
+    else delete all[b.date];
+    await putJSON(env, "wellness", all);
+    return json({ ok: true, entry: all[b.date] || null });
+  }
+  if (p === "/api/fooddone" && req.method === "POST") {
+    const b = await req.json();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b && b.date || "")) return json({ error: "datum ongeldig" }, 400);
+    const done = await foodDoneAll(env);
+    if (b.complete) done[b.date] = Date.now(); else delete done[b.date];
+    await putJSON(env, "fooddone", done);
+    return json({ ok: true });
+  }
   if (p === "/api/targets" && req.method === "POST") {
     const b = await req.json();
     let t = null;
