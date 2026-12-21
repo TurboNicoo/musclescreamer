@@ -256,6 +256,12 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
+    name: "get_skip_patterns", title: "Waarom hij sessies overslaat",
+    description: "Alle overgeslagen trainingen met zijn reden (code + eigen woorden), aangevuld met weekdag, dienst die dag en de dag ervoor, slaap/energie/pijn die dag en geplande tijd. Plus patronen: per reden, per weekdag, per dienst, per trainingstype en in de laatste 4 weken. Gebruik dit om hem te leren kennen: plan slimmer (andere dag/tijd, korter, lichter) en spreek een patroon vriendelijk en concreet aan. Oordeel niet; vraag bij 'geen zin' wat zou helpen.",
+    inputSchema: { type: "object", properties: { weeks: { type: "integer", description: "1–52, standaard 26" } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: "get_training_windows", title: "Trainingsvensters inzien",
     description: "Per dag (standaard 14 dagen vanaf vandaag): geplande training (incl. verplaatsingen), dienst met einddatum, hersteldag na nacht, slapen overdag, geplande trainingstijd, gemiddelde trainingsduur en de vrije blokken met status: 'bevestigd door Nico', 'voorstel (niet bevestigd)', 'kan niet' of 'onbekend'. Plan alleen in bevestigde blokken zonder het te vragen.",
     inputSchema: { type: "object", properties: { from: { type: "string" }, days: { type: "integer" } } },
@@ -909,6 +915,28 @@ async function callTool(env, name, args) {
     await putJSON(env, "avail", av);
     return { text: `${out.length} dag(en) vastgelegd. Nico ziet ze in de app en kan ze daar bevestigen.`, data: { days: out } };
   }
+  if (name === "get_skip_patterns") {
+    const weeks = Number.isInteger(args.weeks) ? Math.max(1, Math.min(52, args.weeks)) : 26;
+    const today = localParts(tz).date, from = numDay(dayNum(today) - weeks * 7), m4 = numDay(dayNum(today) - 28);
+    const sch = await scheduleGet(env), wl = await wellnessAll(env), slots = await slotsGet(env);
+    const DOW = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
+    const list = ((state && state.skips) || []).filter((x) => x.date >= from).map((x) => {
+      const prev = numDay(dayNum(x.date) - 1), w = wl[x.date];
+      return { ...x, weekday: DOW[new Date(x.date + "T12:00:00Z").getUTCDay()], shift: (sch.shifts[x.date] || {}).type || "onbekend",
+        shiftDayBefore: (sch.shifts[prev] || {}).type || "onbekend", afterNightShift: (sch.shifts[prev] || {}).type === "nacht",
+        plannedTime: slots[x.date] ? slots[x.date].start : null,
+        recovery: w ? { sleep_hours: w.sleep_hours, energy: w.energy, maxPain: w.pain ? Math.max(0, ...Object.values(w.pain)) : 0 } : null };
+    });
+    const count = (f) => list.reduce((o, x) => { const k = f(x); o[k] = (o[k] || 0) + 1; return o; }, {});
+    const trained = ((state && state.days) || []).filter((d) => (d.strength || []).length || (d.cardio || []).length).length;
+    const out = { weeks, total: list.length, last4Weeks: list.filter((x) => x.date >= m4).length,
+      trainedDaysLast14: trained,
+      byReason: count((x) => x.code), byWeekday: count((x) => x.weekday), byShift: count((x) => x.shift), byType: count((x) => x.type || "?"),
+      afterNightShift: list.filter((x) => x.afterNightShift).length, lowEnergy: list.filter((x) => x.recovery && x.recovery.energy != null && x.recovery.energy <= 2).length,
+      skips: list,
+      note: list.length ? "Kijk naar herhaling (≥2× zelfde reden/dag/dienst). Eén keer overslaan is normaal." : (state && state.skips ? "nog nooit een training overgeslagen" : "nog geen gegevens — open de app één keer") };
+    return { text: JSON.stringify(out), data: out };
+  }
   if (name === "get_training_windows") {
     const from = args.from ? dateArg(args.from) : localParts(tz).date, n = Math.min(42, Math.max(1, args.days || 14));
     const sch = await scheduleGet(env), av = await availGet(env), slots = await slotsGet(env), up = upcomingWithMoves(state, await adjList(env));
@@ -1033,7 +1061,7 @@ async function mcpMessage(env, msg) {
         protocolVersion: (params && params.protocolVersion) || "2025-06-18",
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. Herstel en pijn: log_recovery; bij pijn ≥4 of slecht herstel eerst belasting omlaag. Corrigeer maaltijden met update_meal in plaats van opnieuw te loggen. Krachtprogressie: get_exercise_history. Hij werkt wisseldiensten (KNMI): plan training, eetvenster en herinneringen rond zijn rooster (get_work_schedule / set_work_schedule); na een nachtdienst geen zware training. De app meet de duur van trainingen (start/stop; trainingSessions per dag en training.averageMinutes): gebruik dat om realistisch te plannen. Als je trainingen plant: zet de tijd met plan_training_time én zet zelf een afspraak in zijn agenda, zowel in de agenda die Jennifer leest als in de agenda die zijn ex Queila ziet (Gezamelijk). Alleen titel (bv. 'Gym — Fullbody A') en tijd: geen beschrijving, locatie of deelnemers. Harde regel: nooit iets van of over Jennifer in de agenda die Queila ziet. Verplaats of verwijder je een training, werk dan beide afspraken bij. Stand-by = hij kan opgeroepen worden voor een vroege, late of nachtdienst (bij ziekte van een collega): plan op stand-bydagen alleen iets korts en verschuifbaars; als de app 'wasStandby' toont is hij opgeroepen. Eén training verplaatsen of één oefening eenmalig vervangen: adjust_session, na zijn akkoord. Trainingsvensters: 'geen afspraak' in de agenda is nog geen beschikbaarheid (kinderen, ex die werkt). Zet vrije blokken als voorstel met set_training_windows (confirmed=false) en laat Nico ze in de app bevestigen; plan zonder te vragen alleen in bevestigde blokken (get_training_windows). Een nachtdienst eindigt de volgende ochtend: die dag is een hersteldag (recoveryAfterNight), ook als er 'vrij' staat. 0 kcal of lege metingen betekenen 'niet gelogd' (foodLogStatus, dataCoverage), niet 'niets gegeten'. Je kunt zijn agenda inzien: neem zijn diensten zelf over met set_work_schedule (alleen dienst + tijden), zet de wektijd met set_wake_time op basis van de dienst van morgen, en stel voor trainingen te verplaatsen naar dagen waarop het past (bv. niet na een nachtdienst, kracht op vrije of vroege dagen). De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
+        instructions: "Muscle Screamer is de trainings- en voedingsapp van de gebruiker. Log eten met log_meal (schat zelf grammen en macro's), lees de dag met get_day_summary, het schema met get_training_plan. Stel training alleen bij met een duidelijke reden (adjust_exercise / adjust_cardio_plan), in kleine stappen, en vertel de gebruiker wat je veranderd hebt. Metingen (weegschaal-screenshot, buikomtrek) sla je op met log_measurement; trends lees je met get_measurements. Voedingsdoelen zet je in de app met set_nutrition_targets (met reden). Stuur bij op weekgemiddelden, niet op één meting. Herstel en pijn: log_recovery; bij pijn ≥4 of slecht herstel eerst belasting omlaag. Corrigeer maaltijden met update_meal in plaats van opnieuw te loggen. Krachtprogressie: get_exercise_history. Hij werkt wisseldiensten (KNMI): plan training, eetvenster en herinneringen rond zijn rooster (get_work_schedule / set_work_schedule); na een nachtdienst geen zware training. De app meet de duur van trainingen (start/stop; trainingSessions per dag en training.averageMinutes): gebruik dat om realistisch te plannen. Als je trainingen plant: zet de tijd met plan_training_time én zet zelf een afspraak in zijn agenda, zowel in de agenda die Jennifer leest als in de agenda die zijn ex Queila ziet (Gezamelijk). Alleen titel (bv. 'Gym — Fullbody A') en tijd: geen beschrijving, locatie of deelnemers. Harde regel: nooit iets van of over Jennifer in de agenda die Queila ziet. Verplaats of verwijder je een training, werk dan beide afspraken bij. Stand-by = hij kan opgeroepen worden voor een vroege, late of nachtdienst (bij ziekte van een collega): plan op stand-bydagen alleen iets korts en verschuifbaars; als de app 'wasStandby' toont is hij opgeroepen. Eén training verplaatsen of één oefening eenmalig vervangen: adjust_session, na zijn akkoord. Trainingsvensters: 'geen afspraak' in de agenda is nog geen beschikbaarheid (kinderen, ex die werkt). Zet vrije blokken als voorstel met set_training_windows (confirmed=false) en laat Nico ze in de app bevestigen; plan zonder te vragen alleen in bevestigde blokken (get_training_windows). Een nachtdienst eindigt de volgende ochtend: die dag is een hersteldag (recoveryAfterNight), ook als er 'vrij' staat. Overslaan: bekijk get_skip_patterns minstens in het weekrapport; leer daaruit hoe hij in elkaar zit (bv. vaak 'geen tijd' op woensdag → andere dag of kortere sessie; 'moe' na nachtdienst → daar niets plannen) en onthoud dat. Spreek een patroon vriendelijk aan met een concreet voorstel. 0 kcal of lege metingen betekenen 'niet gelogd' (foodLogStatus, dataCoverage), niet 'niets gegeten'. Je kunt zijn agenda inzien: neem zijn diensten zelf over met set_work_schedule (alleen dienst + tijden), zet de wektijd met set_wake_time op basis van de dienst van morgen, en stel voor trainingen te verplaatsen naar dagen waarop het past (bv. niet na een nachtdienst, kracht op vrije of vroege dagen). De gebruiker is blessuregevoelig (knieën, pezen in handen/onderarmen). Antwoord in het Nederlands.",
       });
     }
     if (isNote) return null;

@@ -372,3 +372,19 @@ test("geen wekker nodig: geen bedtijdmeldingen en geen avondvraag", async () => 
   const sl = await call(env, "/api/sleep").then((x) => x.json());
   assert.equal(sl.plans["2026-12-26"].noAlarm, true);
 });
+
+test("overslaan: redenen met context en patronen voor DOT", async () => {
+  const env = makeEnv();
+  const tool = async (name, args) => (await mcp(env, "tools/call", { name, arguments: args })).result;
+  const near = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+  await tool("set_work_schedule", { shifts: [{ date: near(3), type: "nacht", start: "23:00", end: "07:00" }] });
+  await call(env, "/api/state", { method: "POST", body: { days: [], skips: [
+    { date: near(2), type: "kracht", code: "moe", reason: "Moe / slecht geslapen" },
+    { date: near(9), type: "run", code: "tijd", reason: "Geen tijd — kinderen" },
+    { date: near(400), type: "kracht", code: "ziek", reason: "Ziek" } ] } });
+  const r = (await tool("get_skip_patterns", {})).structuredContent;
+  assert.equal(r.total, 2);
+  assert.equal(r.byReason.moe, 1);
+  assert.equal(r.afterNightShift, 1);
+  assert.equal(r.skips.find((x) => x.code === "moe").shiftDayBefore, "nacht");
+});
