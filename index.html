@@ -343,6 +343,12 @@
     border:1px solid var(--hairline);border-radius:13px;padding:10px 12px;cursor:pointer}
   .prow.today{border-color:var(--amber);box-shadow:var(--shadow)}
   .prow.done .pk{color:var(--good)}
+  .prow.skipped{opacity:.62}.prow.skipped b{text-decoration:line-through;text-decoration-color:var(--faint)}
+  .skipnote{margin-top:10px;padding:9px 11px;border-radius:10px;background:var(--surface-2);font-size:13px}
+  .skipnote b{display:block}.skipnote span{color:var(--muted)}
+  .todaycard.skippedday h2{opacity:.6;text-decoration:line-through;text-decoration-color:var(--faint)}
+  .linkbtn{display:block;margin:10px auto 0;background:none;border:0;color:var(--muted);font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  .skipchips{margin:12px 0 10px}.skipchips .chip{cursor:pointer;border:0;font:inherit;font-family:"IBM Plex Mono";font-size:12px}
   .pd{font-family:"IBM Plex Mono";font-size:12px;color:var(--muted);display:flex;flex-direction:column;line-height:1.1}
   .pd small{font-size:10px;color:var(--faint)}
   .pico{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;
@@ -418,7 +424,7 @@ const KEY="krachtlog_v2";
 let S=load();
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}}
 function writeLS(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};
+function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};S.planSkip=S.planSkip||{};
   S.steps=S.steps||{};S.food=S.food||[];S.foodDel=S.foodDel||[];S.weights=S.weights||{};S.profile=S.profile||{};
   S.fast=Object.assign({on:true,start:"20:00",end:"12:00",push:false},S.fast||{});
   S.run=Object.assign({level:0,greens:0,hist:[],bikeNext:false},S.run||{});
@@ -1847,12 +1853,12 @@ function drawBackup(){
 }
 function exportCode(){try{return btoa(unescape(encodeURIComponent(JSON.stringify(
   {v:3,log:S.log,done:S.done,cardio:S.cardio,exNote:S.exNote,theme:S.theme,dayCardio:S.dayCardio,daySteps:S.daySteps,skipped:S.skipped,
-   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints}))))}catch(e){return""}}
+   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints,planSkip:S.planSkip}))))}catch(e){return""}}
 function importCode(str){try{const o=JSON.parse(decodeURIComponent(escape(atob(String(str).trim()))));
   if(typeof o!=="object"||!o)return false;
   S.log=o.log||{};S.done=o.done||{};S.cardio=o.cardio||[];S.exNote=o.exNote||{};
   S.dayCardio=o.dayCardio||{};S.daySteps=o.daySteps||{};S.skipped=o.skipped||{};
-  ["steps","food","weights","profile","fast","run","plan","complaints"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
+  ["steps","food","weights","profile","fast","run","plan","complaints","planSkip"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
   if(o.theme){S.theme=o.theme;document.documentElement.setAttribute("data-theme",o.theme)}
   save();S._backupAt=S._mtime;writeLS();return true}catch(e){return false}}
 
@@ -2157,7 +2163,7 @@ function daySummary(ds){
   const d=pdate(ds),pl=planForDate(d);
   return {date:ds,weekday:DOW_NL[(d.getDay()+6)%7],planWeek:pl.w,planned:{type:pl.type,title:pl.title},
     strength:strengthOnDate(ds),cardio:cardioOnDate(ds).map(e=>({type:e.type,min:e.min,hr:e.hr,speed:e.speed,knee:e.knee||null})),
-    steps:stepsOn(ds)||null,stepsTarget:stepsTarget(pl.w),weightKg:S.weights[ds]||null,energy:energyOn(ds)};
+    skipped:S.planSkip[ds]?S.planSkip[ds].reason:undefined,steps:stepsOn(ds)||null,stepsTarget:stepsTarget(pl.w),weightKg:S.weights[ds]||null,energy:energyOn(ds)};
 }
 async function pushState(){
   if(!linked())return;
@@ -2624,10 +2630,51 @@ function todaySection(){
     const b=el("button","btn small"+(done?" ghost":""),done?"✓ Gelogd — nog een sessie loggen":"Sessie loggen");b.onclick=()=>logPlanSession(pl);acts.appendChild(b);
   }
   const pb=el("button","btn ghost small","Hele plan");pb.onclick=()=>go({name:"plan"});acts.appendChild(pb);
+  const sk=S.planSkip[todayKey()];
+  if(sk){acts.innerHTML="";c.classList.add("skippedday");
+    c.appendChild(el("div","skipnote",`<b>Vandaag overgeslagen</b><span>Reden: ${esc(sk.reason)}</span>`));
+    const u=el("button","btn ghost small","Ongedaan maken");u.onclick=()=>undoPlanSkip(todayKey());acts.appendChild(u);acts.appendChild(pb);}
   c.appendChild(acts);
+  if(!sk&&pl.type!=="rest"&&pl.type!=="pre"){const sb=el("button","linkbtn","Dag overslaan");sb.onclick=()=>openPlanSkip(todayKey());c.appendChild(sb);}
   box.appendChild(c);
   box.appendChild(stepsField(todayKey(),()=>render()));
   return box;
+}
+
+/* ---------- dag overslaan (met verplichte reden) ---------- */
+const SKIP_REASONS=[["ziek","Ziek"],["moe","Moe / slecht geslapen"],["pijn","Pijn of klachten"],["tijd","Geen tijd"],["weer","Slecht weer"],["anders","Anders"]];
+function openPlanSkip(ds){
+  const cur=S.planSkip[ds]||{};const st={code:cur.code||"",text:cur.text||""};
+  const d=pdate(ds),pl=planForDate(d);
+  openSheet((inr,redraw)=>{
+    inr.appendChild(el("div","eyebrow","Dag overslaan · "+esc(fmtDateNl(d))));
+    inr.appendChild(el("h2",null,"Waarom sla je vandaag over?"));
+    inr.appendChild(el("div","prose",`Je slaat <b>${esc(pl.title)}</b> over. Een reden is verplicht: zo klopt je weekrapport en weet DOT waarom. Het plan schuift niet op; morgen ga je gewoon verder.`));
+    const g=el("div","chips skipchips");
+    SKIP_REASONS.forEach(([k,t])=>{const b=el("button","chip"+(st.code===k?" hot":""),esc(t));b.onclick=()=>{st.code=k;redraw()};g.appendChild(b)});
+    inr.appendChild(g);
+    const ta=el("textarea","namein");ta.rows=2;ta.placeholder=st.code==="anders"?"Wat is de reden? (verplicht)":"Toelichting (optioneel)";ta.value=st.text;ta.oninput=()=>st.text=ta.value;inr.appendChild(ta);
+    if(st.code==="pijn")inr.appendChild(el("div","note-box",`${ic.info}<span>Liever niet helemaal stoppen? Zet de <b>klachtenmodus</b> aan: dan train je door met oefeningen die de pijnlijke plek ontzien.</span>`));
+    const b=el("button","btn","Bevestig overslaan");
+    b.onclick=()=>{
+      const label=(SKIP_REASONS.find(r=>r[0]===st.code)||[])[1];const txt=st.text.trim();
+      if(!st.code){toast("Kies een reden.");return}
+      if(st.code==="anders"&&!txt){toast("Vul de reden in.");return}
+      const reason=st.code==="anders"?txt:label+(txt?" — "+txt:"");
+      S.planSkip[ds]={code:st.code,text:txt,reason,type:pl.type,ts:Date.now()};
+      if(pl.type==="kracht"&&ds===todayKey()){const ap=prog(activeProgramId());if(ap){const fo=firstOpenDay(ap);const dk=dayKey(ap.id,fo.w,fo.d);
+        if(!S.skipped[dk])S.skipped[dk]={reason,date:new Date().toLocaleDateString("nl-NL",{day:"2-digit",month:"short"}),ts:Date.now(),fromPlan:ds};}}
+      save();closeSheet();render();toast("Dag overgeslagen.");
+      if(st.code==="pijn"&&!activeAreas().length)setTimeout(openComplaints,350);
+    };
+    inr.appendChild(b);
+    if(S.planSkip[ds]){const u=el("button","btn ghost","Overslaan ongedaan maken");u.style.marginTop="8px";u.onclick=()=>{closeSheet();undoPlanSkip(ds)};inr.appendChild(u)}
+  });
+}
+function undoPlanSkip(ds){
+  delete S.planSkip[ds];
+  for(const k in S.skipped)if(S.skipped[k]&&S.skipped[k].fromPlan===ds)delete S.skipped[k];
+  save();render();toast("Ongedaan gemaakt.");
 }
 
 /* ---------- opbouwplan-pagina ---------- */
@@ -2642,9 +2689,11 @@ function renderPlan(a){
   const ws=mondayOf(now);const wk=el("div","planweek");
   for(let i=0;i<7;i++){const d=addDays(ws,i),ds=dstr(d),pl=planForDate(d);
     const done=(pl.type==="kracht"&&strengthOnDate(ds).some(x=>x.program!=="Buikspieren-kwartier"))||((pl.type==="run"||pl.type==="bike")&&cardioOnDate(ds).length>0);
-    const r=el("div","prow"+(ds===todayKey()?" today":"")+(done?" done":""));
+    const sk=S.planSkip[ds];
+    const r=el("div","prow"+(ds===todayKey()?" today":"")+(done?" done":"")+(sk?" skipped":""));
     r.innerHTML=`<span class="pd">${esc(DOW_NL[i].slice(0,2))}<small>${d.getDate()}</small></span><span class="pi pico">${PLAN_ICON[pl.type]||""}</span>
-      <span class="pt"><b>${esc(pl.title)}</b><small>${stepsOn(ds)?stepsOn(ds).toLocaleString("nl-NL")+" / ":""}${stepsTarget(pl.w).toLocaleString("nl-NL")} stappen</small></span><span class="pk">${done?"✓":""}</span>`;
+      <span class="pt"><b>${esc(pl.title)}</b><small>${sk?"Overgeslagen — "+esc(sk.reason):(stepsOn(ds)?stepsOn(ds).toLocaleString("nl-NL")+" / ":"")+stepsTarget(pl.w).toLocaleString("nl-NL")+" stappen"}</small></span><span class="pk">${done?"✓":sk?"–":""}</span>`;
+    if(sk){r.onclick=()=>openPlanSkip(ds);wk.appendChild(r);continue;}
     if(pl.type==="run"||pl.type==="bike")r.onclick=()=>logPlanSession(pl);
     if(pl.type==="kracht")r.onclick=()=>{const ap=prog(activeProgramId());const fo=firstOpenDay(ap);go({name:"day",pid:ap.id,w:fo.w,d:fo.d})};
     wk.appendChild(r);
