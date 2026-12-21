@@ -342,7 +342,7 @@
   .planweek{display:flex;flex-direction:column;gap:7px;margin-bottom:6px}
   .prow{display:grid;grid-template-columns:38px 26px 1fr 18px;gap:8px;align-items:center;background:var(--surface);
     border:1px solid var(--hairline);border-radius:13px;padding:10px 12px;cursor:pointer}
-  .prow.today{border-color:var(--amber);box-shadow:var(--shadow)}
+  .prow.isnow{border-color:var(--amber);box-shadow:var(--shadow)}
   .prow.done .pk{color:var(--good)}
   .prow.skipped{opacity:.62}.prow.skipped b{text-decoration:line-through;text-decoration-color:var(--faint)}
   .skipnote{margin-top:10px;padding:9px 11px;border-radius:10px;background:var(--surface-2);font-size:13px}
@@ -625,6 +625,17 @@
   .ag-m b{display:block;font-size:14px}.ag-m small{display:block;font-size:12px;color:var(--muted)}
   .agrow.rest .ag-m b{color:var(--muted);font-weight:500}
   .ag-r{font-family:"IBM Plex Mono";font-size:12.5px;color:var(--good)}.ag-r em{font-style:normal;color:var(--teal);padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--teal) 14%,transparent)}
+
+  .sh-herstel{--sc:#8C93B8}
+  .availbox{margin:12px 0;padding:12px;border-radius:14px;border:1px dashed var(--hairline);display:flex;flex-direction:column;gap:8px}
+  .av-t b{display:block;font-size:14px}.av-t small{display:block;font-size:12px;color:var(--muted)}
+  .av-acts:empty{display:none}.av-acts .btn{margin:0}
+  .av-time{display:grid;grid-template-columns:1fr auto 1fr auto;align-items:center;gap:6px}.av-time span{font-size:12px;color:var(--muted)}
+  .av-time .btn{margin:0;width:auto;padding-inline:14px}
+  .availbox .av-in{width:100%;min-width:0;padding:9px 8px;font-size:15px;color-scheme:light dark}
+  .availbox .linkbtn{align-self:flex-start;margin:0;padding:2px 0}
+  .av-links{display:flex;gap:16px}
+  .painarea{margin-top:6px}
 </style>
 </head>
 <body>
@@ -646,7 +657,7 @@ const KEY="krachtlog_v2";
 let S=load();
 function load(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}}
 function writeLS(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};S.planSkip=S.planSkip||{};S.measure=S.measure||{};S.wellness=S.wellness||{};S.schedule=S.schedule||{shifts:{},sleep:null};S.schedule.shifts=S.schedule.shifts||{};S.schedPending=S.schedPending||{shifts:{}};S.sleep=S.sleep||{needH:8,plans:{}};S.sess=S.sess||[];S.slots=S.slots||{};S.timer=S.timer||null;S.sleep.plans=S.sleep.plans||{};S.wellPending=S.wellPending||[];S.foodDone=S.foodDone||{};S.foodDonePending=S.foodDonePending||[];S.measurePending=S.measurePending||[];if(S.targets===undefined)S.targets=null;S.targetsTs=S.targetsTs||0;
+function normalize(){S.log=S.log||{};S.done=S.done||{};S.cardio=S.cardio||[];S.exNote=S.exNote||{};S.dayCardio=S.dayCardio||{};S.daySteps=S.daySteps||{};S.skipped=S.skipped||{};S.planSkip=S.planSkip||{};S.measure=S.measure||{};S.wellness=S.wellness||{};S.schedule=S.schedule||{shifts:{},sleep:null};S.schedule.shifts=S.schedule.shifts||{};S.schedPending=S.schedPending||{shifts:{}};S.sleep=S.sleep||{needH:8,plans:{}};S.sess=S.sess||[];S.slots=S.slots||{};S.avail=S.avail||{};S.availPending=S.availPending||[];S.timer=S.timer||null;S.sleep.plans=S.sleep.plans||{};S.wellPending=S.wellPending||[];S.foodDone=S.foodDone||{};S.foodDonePending=S.foodDonePending||[];S.measurePending=S.measurePending||[];if(S.targets===undefined)S.targets=null;S.targetsTs=S.targetsTs||0;
   if(!S._measMigr){S._measMigr=1;Object.keys(S.weights||{}).forEach(d=>{if(!S.measure[d]){S.measure[d]={weight_kg:+S.weights[d],by:"app",ts:Date.now()};if(!S.measurePending.includes(d))S.measurePending.push(d)}})}
   S.steps=S.steps||{};S.food=S.food||[];S.foodDel=S.foodDel||[];S.weights=S.weights||{};S.profile=S.profile||{};
   S.fast=Object.assign({on:true,start:"20:00",end:"12:00",push:false},S.fast||{});
@@ -1795,6 +1806,14 @@ function drawEx(){
    const g=el("div","segs scale");[["0","0 · op"],["1","1"],["2","2"],["3","3"],["4","4+"]].forEach(([v,t])=>{const b=el("button","seg"+(sheetState.rir===v?" on":""),t);
      b.onclick=()=>{sheetState.rir=sheetState.rir===v?undefined:v;g.querySelectorAll(".seg").forEach(x=>x.classList.remove("on"));if(sheetState.rir)b.classList.add("on")};g.appendChild(b)});
    rb.appendChild(g);inr.appendChild(rb);}
+  {const pb=el("div","block rirblock");pb.appendChild(el("span","eyebrow","Pijn tijdens deze oefening? <small class=\"sc-hint\">DOT ziet welke oefening je knie of pezen belast</small>"));
+   const g=el("div","segs scale");[["0","Geen"],["2","Licht"],["5","Matig"],["8","Veel"]].forEach(([v,t])=>{const b=el("button","seg"+(sheetState.pain===v?" on":""),t);
+     b.onclick=()=>{sheetState.pain=sheetState.pain===v?undefined:v;g.querySelectorAll(".seg").forEach(x=>x.classList.remove("on"));if(sheetState.pain)b.classList.add("on");ar.style.display=sheetState.pain&&sheetState.pain!=="0"?"":"none"};g.appendChild(b)});
+   pb.appendChild(g);
+   const ar=el("div","segs scale painarea");ar.style.display=sheetState.pain&&sheetState.pain!=="0"?"":"none";
+   [["knie","Knie"],["onderarm","Onderarm/hand"],["schouder","Schouder"],["onderrug","Onderrug"]].forEach(([v,t])=>{const b=el("button","seg"+(sheetState.painArea===v?" on":""),t);
+     b.onclick=()=>{sheetState.painArea=v;ar.querySelectorAll(".seg").forEach(x=>x.classList.remove("on"));b.classList.add("on")};ar.appendChild(b)});
+   pb.appendChild(ar);inr.appendChild(pb);}
   const done=el("button","btn","Ronde afronden");done.onclick=finishEx;inr.appendChild(done);
 
   const setsTxt=s=>fmt(s.w)+"×"+s.r;
@@ -1854,6 +1873,7 @@ function finishEx(){
   const entry={date:new Date().toLocaleDateString("nl-NL",{day:"2-digit",month:"short"}),ts:Date.now(),sets:setsA};
   if(setsB) entry.sets2=setsB;
   if(sheetState.rir!=null) entry.rir=+sheetState.rir;
+  if(sheetState.pain!=null){entry.pain=+sheetState.pain;if(entry.pain&&sheetState.painArea)entry.painArea=sheetState.painArea;}
   hist.push(entry);
   const dk=dayKey(p.id,view.w,view.d);
   S.done[dk]=S.done[dk]||[];if(!S.done[dk].includes(idx))S.done[dk].push(idx);
@@ -2098,12 +2118,12 @@ function drawBackup(){
 }
 function exportCode(){try{return btoa(unescape(encodeURIComponent(JSON.stringify(
   {v:3,log:S.log,done:S.done,cardio:S.cardio,exNote:S.exNote,theme:S.theme,dayCardio:S.dayCardio,daySteps:S.daySteps,skipped:S.skipped,
-   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints,planSkip:S.planSkip,measure:S.measure,targets:S.targets,wellness:S.wellness,foodDone:S.foodDone,schedule:S.schedule,sleep:S.sleep,sess:S.sess,slots:S.slots}))))}catch(e){return""}}
+   steps:S.steps,food:S.food,weights:S.weights,profile:S.profile,fast:S.fast,run:S.run,plan:S.plan,complaints:S.complaints,planSkip:S.planSkip,measure:S.measure,targets:S.targets,wellness:S.wellness,foodDone:S.foodDone,schedule:S.schedule,sleep:S.sleep,sess:S.sess,slots:S.slots,avail:S.avail}))))}catch(e){return""}}
 function importCode(str){try{const o=JSON.parse(decodeURIComponent(escape(atob(String(str).trim()))));
   if(typeof o!=="object"||!o)return false;
   S.log=o.log||{};S.done=o.done||{};S.cardio=o.cardio||[];S.exNote=o.exNote||{};
   S.dayCardio=o.dayCardio||{};S.daySteps=o.daySteps||{};S.skipped=o.skipped||{};
-  ["steps","food","weights","profile","fast","run","plan","complaints","planSkip","measure","targets","wellness","foodDone","schedule","sleep","sess","slots"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
+  ["steps","food","weights","profile","fast","run","plan","complaints","planSkip","measure","targets","wellness","foodDone","schedule","sleep","sess","slots","avail"].forEach(k=>{if(o[k])S[k]=o[k]});normalize();
   if(o.theme){S.theme=o.theme;document.documentElement.setAttribute("data-theme",o.theme)}
   save();S._backupAt=S._mtime;writeLS();return true}catch(e){return false}}
 
@@ -2347,6 +2367,11 @@ function openFastSettings(){
 /* ---------- energie & eten ---------- */
 function weightOn(ds){const ks=Object.keys(S.weights).filter(k=>k<=ds).sort();return ks.length?+S.weights[ks[ks.length-1]]:(+S.profile.weight||0)}
 function cardioOnDate(ds){return allCardioEntries().filter(e=>e.ts&&dstr(new Date(e.ts))===ds)}
+function exForKey(k){
+  if(k.startsWith("abs:"))return null;
+  const [pid,w,d,x]=k.split(":");const p=prog(pid);const wk=p&&(p.weeks||[]).find(z=>z.n===+w);
+  return (wk&&wk.days[+d]&&wk.days[+d].exercises[+x])||null;
+}
 function exNameForKey(k){
   if(k.startsWith("abs:")){const sl=k.slice(4);for(const v of AB_VARIANTS)for(const ex of v)if(slug(ex.name)===sl)return ex.name;return sl}
   const [pid,w,d,x]=k.split(":");const p=prog(pid);const wk=p&&(p.weeks||[]).find(z=>z.n===+w);
@@ -2458,6 +2483,7 @@ async function syncFood(){
     try{if(await syncSchedule())mch=true}catch(e){}
     try{if(await syncSleep())mch=true}catch(e){}
     try{if(await syncSlots())mch=true}catch(e){}
+    try{if(await syncAvail())mch=true}catch(e){}
     writeLS();setLinkStatus("ok");
     const after=JSON.stringify(S.food.map(f=>[f.id,f.kcal,f.name]));
     if((after!==before||mch)&&(view.name==="food"||view.name==="start")&&!document.querySelector(".sheet.show")&&!isTyping())render();
@@ -2969,10 +2995,19 @@ function stepsTile(){
 
 /* ---------- weekstrook + agenda ---------- */
 const SHIFT_SHORT={vroeg:"V",dag:"D",laat:"L",nacht:"N",standby:"S",vrij:"vrij"};
+function afterNight(ds){const p=shiftOn(dstr(addDays(pdate(ds),-1)));return !!(p&&p.type==="nacht")}
+function availOn(ds){return (S.avail||{})[ds]||null}
+async function syncAvail(){
+  for(const ds of (S.availPending||[]).slice()){const a=S.avail[ds];await api("/api/avail",{method:"POST",body:a?Object.assign({date:ds},a):{date:ds,clear:true}});S.availPending=S.availPending.filter(x=>x!==ds)}
+  const r=await api("/api/avail");if(r&&typeof r==="object"&&!r.error){const before=JSON.stringify(S.avail);S.avail=r;save();return JSON.stringify(r)!==before}
+  return false;
+}
+function setAvail(ds,v){if(v)S.avail[ds]=Object.assign(v,{by:"jij",confirmed:true,ts:Date.now()});else delete S.avail[ds];
+  if(!S.availPending.includes(ds))S.availPending.push(ds);save();syncAvail().catch(()=>{})}
 function dayCell(d,big){
   const ds=dstr(d),pl=planForDate(d),sh=shiftOn(ds),sl=slotOn(ds),sk=S.planSkip[ds];
   const done=(pl.type==="kracht"&&strengthOnDate(ds).some(x=>x.program!=="Buikspieren-kwartier"))||((pl.type==="run"||pl.type==="bike")&&cardioOnDate(ds).length>0);
-  return {ds,pl,sh,sl,sk,done};
+  return {ds,pl,sh,sl,sk,done,an:afterNight(ds),av:availOn(ds)};
 }
 function weekStrip(){
   const w=el("div","weekstrip");
@@ -2983,7 +3018,7 @@ function weekStrip(){
     c.innerHTML=`<span class="ws-dow">${esc(DOW_NL[(d.getDay()+6)%7].slice(0,2))}</span><span class="ws-n">${d.getDate()}</span>
       <span class="ws-ic">${x.done?SV('<path d="M5 12l5 5L20 7"/>'):(x.pl.type==="rest"||x.pl.type==="pre"?"":PLAN_ICON[x.pl.type]||"")}</span>
       <span class="ws-t">${x.sl&&x.pl.type!=="rest"?x.sl.start:""}</span>
-      <span class="ws-sh ${x.sh?"sh-"+x.sh.type:""}">${x.sh?esc(SHIFT_SHORT[x.sh.type]||""):""}</span>`;
+      <span class="ws-sh ${x.sh?"sh-"+x.sh.type:x.an?"sh-herstel":""}">${x.sh?esc(SHIFT_SHORT[x.sh.type]||""):x.an?"H":""}</span>`;
     c.onclick=()=>openDaySheet(x.ds);row.appendChild(c)}
   w.appendChild(row);return w;
 }
@@ -2994,12 +3029,28 @@ function openDaySheet(ds){
     inr.appendChild(el("h2",null,`<span class="pico">${PLAN_ICON[x.pl.type]||""}</span> ${esc(x.pl.title)}`));
     const info=[];
     if(x.sh)info.push(`<li><span>Dienst</span><b>${esc(SHIFT_LABEL[x.sh.type])}${x.sh.start?" "+x.sh.start+"–"+x.sh.end:""}${x.sh.unconfirmed?" (onbevestigd)":""}</b></li>`);
+    if(x.an)info.push(`<li><span>Herstel</span><b>Na nachtdienst — rustig aan</b></li>`);
     if(x.sl&&x.pl.type!=="rest")info.push(`<li><span>Trainingstijd</span><b>${slotTxt(ds)}</b></li>`);
     {const sd=(S.schedule.sleepDays||{})[ds];if(sd)info.push(`<li><span>Slapen overdag</span><b>${sd.from}–${sd.to}</b></li>`)}
     {const bf=bedFor(ds);if(bf)info.push(`<li><span>Bedtijd</span><b>${bf.bedHm} · wekker ${sleepPlan(ds).wake}</b></li>`)}
     if(x.sk)info.push(`<li><span>Overgeslagen</span><b>${esc(x.sk.reason)}</b></li>`);
     if(x.done)info.push(`<li><span>Status</span><b>✓ gedaan</b></li>`);
     if(info.length)inr.appendChild(el("ul","dayinfo",info.join("")));
+    {const av=x.av,box=el("div","availbox");
+     const st=!av?`<b>Wanneer kun je trainen?</b><small>DOT plant alleen in blokken die jij bevestigt.</small>`
+       :av.unavailable?`<b>Kan niet trainen</b><small>${av.by==="DOT"?"voorstel van DOT":"door jou ingevuld"}</small>`
+       :`<b>${av.blocks.map(b=>b.start+"–"+b.end).join(" · ")}</b><small>${av.confirmed?"bevestigd":"voorstel van DOT — klopt dit?"}</small>`;
+     box.appendChild(el("div","av-t",st));
+     const row=el("div","av-acts");
+     if(av&&!av.confirmed){const ok=el("button","btn small","Klopt");ok.onclick=()=>{setAvail(ds,av.unavailable?{unavailable:true}:{blocks:av.blocks});closeSheet();render();toast("Bevestigd — DOT kan hierin plannen")};row.appendChild(ok)}
+     const f=el("input","namein av-in");f.type="time";f.value=av&&av.blocks?av.blocks[0].start:"";const t=el("input","namein av-in");t.type="time";t.value=av&&av.blocks?av.blocks[0].end:"";
+     const sv=el("button","btn small ghost","Opslaan");sv.onclick=()=>{if(!f.value||!t.value||t.value<=f.value){toast("Kies een begin- en eindtijd");return}setAvail(ds,{blocks:[{start:f.value,end:t.value}]});closeSheet();render();toast("Opgeslagen — DOT ziet dit blok")};
+     const no=el("button","linkbtn","Kan niet");no.onclick=()=>{setAvail(ds,{unavailable:true});closeSheet();render()};
+     const tr=el("div","av-time");tr.appendChild(f);tr.appendChild(el("span",null,"tot"));tr.appendChild(t);tr.appendChild(sv);
+     const lk=el("div","av-links");lk.appendChild(no);
+     if(av){const cl=el("button","linkbtn","Wissen");cl.onclick=()=>{setAvail(ds,null);closeSheet();render()};lk.appendChild(cl)}
+     box.appendChild(row);box.appendChild(tr);box.appendChild(lk);
+     inr.appendChild(box);}
     const acts=el("div","dayacts");
     const add=(t,fn,ghost)=>{const b=el("button","btn small"+(ghost?" ghost":""),t);b.onclick=()=>{closeSheet();setTimeout(fn,250)};acts.appendChild(b)};
     if(x.pl.type!=="rest"&&x.pl.type!=="pre"&&!x.sk){
@@ -3017,7 +3068,7 @@ function renderAgenda(a){
   const rb=el("button","btn ghost small","Rooster bewerken");rb.onclick=openSchedule;top.appendChild(rb);
   const sb=el("button","btn ghost small","Bedtijd");sb.onclick=()=>openSleep(eveningKey());top.appendChild(sb);
   a.appendChild(top);
-  const lg=el("div","aglegend",["vroeg","dag","laat","nacht","standby","vrij"].map(t=>`<span><i class="sh-${t}"></i>${SHIFT_LABEL[t]}</span>`).join(""));a.appendChild(lg);
+  const lg=el("div","aglegend",["vroeg","dag","laat","nacht","standby","vrij"].map(t=>`<span><i class="sh-${t}"></i>${SHIFT_LABEL[t]}</span>`).join("")+`<span><i class="sh-herstel"></i>Herstel na nacht</span>`);a.appendChild(lg);
   const start=mondayOf(new Date());
   for(let wk=0;wk<4;wk++){
     const ws=addDays(start,wk*7);
@@ -3027,9 +3078,9 @@ function renderAgenda(a){
       const r=el("button","agrow"+(x.ds===todayKey()?" now":"")+(past?" past":"")+(x.done?" done":"")+(x.pl.type==="rest"||x.pl.type==="pre"?" rest":""));
       const sd=(S.schedule.sleepDays||{})[x.ds];
       r.innerHTML=`<span class="ag-d"><small>${esc(DOW_NL[i].slice(0,2))}</small><b>${d.getDate()}</b></span>
-        <span class="ag-sh ${x.sh?"sh-"+x.sh.type:""}"></span>
+        <span class="ag-sh ${x.sh?"sh-"+x.sh.type:x.an?"sh-herstel":""}"></span>
         <span class="ag-m"><b>${x.pl.type==="rest"||x.pl.type==="pre"?esc(x.pl.moved?x.pl.title:"Rust"):esc(x.pl.title)}</b>
-          <small>${[x.sh?SHIFT_LABEL[x.sh.type]+(x.sh.start?" "+x.sh.start+"–"+x.sh.end:"")+(x.sh.unconfirmed?" ?":""):"",sd?"slapen "+sd.from+"–"+sd.to:"",x.sk?"overgeslagen":""].filter(Boolean).map(esc).join(" · ")||"&nbsp;"}</small></span>
+          <small>${[x.sh?SHIFT_LABEL[x.sh.type]+(x.sh.start?" "+x.sh.start+"–"+x.sh.end:"")+(x.sh.unconfirmed?" ?":""):"",x.an&&!x.sh?"herstel na nacht":"",x.av&&x.av.blocks?"vrij "+x.av.blocks.map(b=>b.start+"–"+b.end).join(", ")+(x.av.confirmed?"":" (voorstel)"):"",x.av&&x.av.unavailable?"kan niet":"",sd?"slapen "+sd.from+"–"+sd.to:"",x.sk?"overgeslagen":""].filter(Boolean).map(esc).join(" · ")||"&nbsp;"}</small></span>
         <span class="ag-r">${x.done?"✓":x.sl&&x.pl.type!=="rest"?`<em>${x.sl.start}</em>`:""}</span>`;
       r.onclick=()=>openDaySheet(x.ds);l.appendChild(r)}
     a.appendChild(l);
@@ -3108,7 +3159,7 @@ function renderPlan(a){
   for(let i=0;i<7;i++){const d=addDays(ws,i),ds=dstr(d),pl=planForDate(d);
     const done=(pl.type==="kracht"&&strengthOnDate(ds).some(x=>x.program!=="Buikspieren-kwartier"))||((pl.type==="run"||pl.type==="bike")&&cardioOnDate(ds).length>0);
     const sk=S.planSkip[ds];
-    const r=el("div","prow"+(ds===todayKey()?" today":"")+(done?" done":"")+(sk?" skipped":""));
+    const r=el("div","prow"+(ds===todayKey()?" isnow":"")+(done?" done":"")+(sk?" skipped":""));
     r.innerHTML=`<span class="pd">${esc(DOW_NL[i].slice(0,2))}<small>${d.getDate()}</small></span><span class="pi pico">${PLAN_ICON[pl.type]||""}</span>
       <span class="pt"><b>${esc(pl.title)}</b>${shiftChip(ds)}${slotOn(ds)&&pl.type!=="rest"?`<em class="shchip slotc">${slotTxt(ds)}</em>`:""}<small>${sk?"Overgeslagen — "+esc(sk.reason):(stepsOn(ds)?stepsOn(ds).toLocaleString("nl-NL")+" / ":"")+stepsTarget(pl.w).toLocaleString("nl-NL")+" stappen"}</small></span><span class="pk">${done?"✓":sk?"–":""}</span>`;
     if(sk){r.onclick=()=>openPlanSkip(ds);wk.appendChild(r);continue;}
@@ -3489,7 +3540,11 @@ function exerciseHistory(days){
   const from=Date.now()-days*864e5,out=[];
   for(const k in S.log){if(k.startsWith("abs:"))continue;for(const e of (S.log[k]||[])){if(!e.ts||e.ts<from)continue;
     const st=s=>(s||[]).filter(x=>x&&(x.w!==""||x.r!=="")).map(x=>fmt(x.w)+"kg×"+x.r).join(", ");
-    out.push(Object.assign({date:dstr(new Date(e.ts)),exercise:exNameForKey(k),sets:st(e.sets)+(e.sets2&&e.sets2.length?" | "+st(e.sets2):"")},e.rir!=null?{rir:e.rir}:{}))}}
+    const ex=exForKey(k),eq=ex&&ex.equip?eqName(ex.equip):null;
+    const sl=(arr,part)=>(arr||[]).filter(x=>x&&(x.w!==""||x.r!=="")).map(x=>({kg:x.w===""?null:num(x.w),reps:x.r===""?null:num(x.r),part}));
+    const setList=sl(e.sets,e.sets2?1:undefined).concat(sl(e.sets2,2));
+    out.push(Object.assign({date:dstr(new Date(e.ts)),exercise:exNameForKey(k),sets:st(e.sets)+(e.sets2&&e.sets2.length?" | "+st(e.sets2):""),setList},
+      eq?{equipment:eq}:{},e.sets2?{superset:true}:{},e.rir!=null?{rir:e.rir}:{},e.pain!=null?{pain:e.pain,painArea:e.painArea||null}:{}))}}
   return out.sort((a,b)=>a.date<b.date?-1:1).slice(-600);
 }
 async function syncWellness(){

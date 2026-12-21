@@ -333,3 +333,29 @@ test("verplaatsing is meteen zichtbaar in het schema, ook vóór de app synct", 
   assert.equal(up2.find((x) => x.date === "2026-12-27").title, "Fullbody A");
   assert.ok(!up2.some((x) => x.pendingInApp));
 });
+
+test("nachtdienst met einddatum, hersteldag, trainingsvensters en logstatus", async () => {
+  const env = makeEnv();
+  const tool = async (name, args) => (await mcp(env, "tools/call", { name, arguments: args })).result;
+  await call(env, "/api/state", { method: "POST", body: { days: [], upcoming: [{ date: "2026-12-24", type: "kracht", title: "Fullbody C" }] } });
+  await tool("set_work_schedule", { shifts: [{ date: "2026-12-23", type: "nacht", start: "23:00", end: "07:00" }, { date: "2026-12-24", type: "vrij" }] });
+  const d = (await tool("get_day_summary", { date: "2026-12-24" })).structuredContent;
+  assert.equal(d.recoveryAfterNight.nightShiftDate, "2026-12-23");
+  assert.match(d.foodLogStatus, /niets gelogd/);
+  const ws = (await tool("get_work_schedule", {})).structuredContent.shifts;
+  const n = ws.find((x) => x.date === "2026-12-23" && x.type === "nacht");
+  if (n) assert.equal(n.endDate, "2026-12-24");
+  // vensters: voorstel van DOT, bevestiging in de app
+  assert.equal((await tool("set_training_windows", { days: [{ date: "2026-12-27", blocks: [{ start: "11:00", end: "10:00" }] }] })).isError, true);
+  await tool("set_training_windows", { days: [{ date: "2026-12-27", blocks: [{ start: "10:30", end: "11:30" }] }, { date: "2026-12-26", unavailable: true }] });
+  let w = (await tool("get_training_windows", { from: "2026-12-24", days: 4 })).structuredContent;
+  assert.equal(w.days[0].recoveryAfterNight.nightShiftDate, "2026-12-23");
+  assert.equal(w.days[0].planned.title, "Fullbody C");
+  assert.equal(w.days[2].availability, "kan niet");
+  assert.equal(w.days[3].availability.status, "voorstel (niet bevestigd)");
+  assert.match(w.days[1].availability, /onbekend/);
+  await call(env, "/api/avail", { method: "POST", body: { date: "2026-12-27", blocks: [{ start: "10:30", end: "11:30" }] } });
+  w = (await tool("get_training_windows", { from: "2026-12-27", days: 1 })).structuredContent;
+  assert.equal(w.days[0].availability.status, "bevestigd door Nico");
+  assert.equal((await call(env, "/api/avail", { method: "POST", body: { date: "x" } })).status, 400);
+});
